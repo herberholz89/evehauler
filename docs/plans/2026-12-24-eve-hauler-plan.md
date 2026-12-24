@@ -468,6 +468,10 @@ test('age is rounded down', () => expect(ageText('2026-12-24T10:00:00Z', new Dat
 ### Phase 4: Ready for visitors
 
 - Final colours, type, logo and spacing, using the front-end design skill
+- A design review with the `impeccable` skill, once the final look is built and before the stress test: `critique`, then `audit`, then `polish`
+  - Install it when this phase starts, for this project only and without its hooks
+  - Set it to run only when asked (`disable-model-invocation: true`), and check that setting again after any update
+  - The approved cargo hold design wins wherever its advice disagrees
 - A second stress test with the `break-ui` skill, covering every page in its final look
 - 25 hub pages, three guides, sitemap and page descriptions
 - Anonymous monthly counts with an off switch, and a privacy page
