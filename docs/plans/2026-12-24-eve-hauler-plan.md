@@ -469,8 +469,10 @@ test('age is rounded down', () => expect(ageText('2026-12-24T10:00:00Z', new Dat
 
 - Final colours, type, logo and spacing, using the front-end design skill
 - A design review with the `impeccable` skill, once the final look is built and before the stress test: `critique`, then `audit`, then `polish`
-  - Install it when this phase starts, for this project only and without its hooks
-  - Set it to run only when asked (`disable-model-invocation: true`), and check that setting again after any update
+  - Install it only when this step begins, for this project only and without its hooks
+  - Change its description to "Use only when the owner or a plan step names impeccable", so ordinary interface work doesn't start it
+  - Run each of the three commands once, in that order, as part of this step. The owner doesn't need to type them
+  - When the step is finished, set `disable-model-invocation: true`, so that from then on only the owner can start it
   - The approved cargo hold design wins wherever its advice disagrees
 - A second stress test with the `break-ui` skill, covering every page in its final look
 - 25 hub pages, three guides, sitemap and page descriptions
