@@ -17,7 +17,10 @@ Commands that start with `npx wrangler` run on your own computer, from `apps/wor
 
 ### 1. Cloudflare
 
-1. Create an account, and turn on R2. It asks for a payment card, though this site should stay far inside the free allowance.
+1. Create an account or use one you have, and turn on R2. It may ask for a payment card, though this site should stay far inside the free allowance.
+
+   An account's free allowances are shared by everything in it: 100,000 Worker requests a day, 5 scheduled jobs (this site uses 1) and R2's storage. If one project uses up the day's requests, the others stop too until midnight UTC. The `<your-name>` part of `evehauler.<your-name>.workers.dev` is also shared, and visitors see it.
+
 2. Create the bucket. Keep its public access off, because the Worker serves the files.
 
    ```bash
@@ -26,11 +29,22 @@ Commands that start with `npx wrangler` run on your own computer, from `apps/wor
 
 3. Under **R2 → Manage API tokens**, create a token called `refresh-job` with **Object Read & Write**, applied to the `evehauler-prices` bucket only. Keep its access key ID, secret access key and S3 endpoint for step 4.
 4. Set a usage notification for R2, well below the free allowance.
+5. Deploy once with your own login. This creates the `evehauler` Worker, which has to exist before a key can be limited to it. Run the first command in the main folder and the second in `apps/worker`.
+
+   ```bash
+   npm run build
+   ```
+
+   ```bash
+   npx wrangler deploy
+   ```
+
+   The site is now online, but says that prices can't be loaded until the refresh job has run.
 
 ### 2. Discord
 
 1. Make a private channel, then **Edit channel → Integrations → Webhooks → New webhook**, and copy its address.
-2. Give it to the Worker. If wrangler offers to create the Worker first, agree.
+2. Give it to the Worker. Expect a "no prices found" alert within about 5 minutes, which shows that alerts work.
 
    ```bash
    npx wrangler secret put DISCORD_WEBHOOK_URL
@@ -42,7 +56,7 @@ Without this secret, the check fails with an error in the Worker's logs and no a
 
 1. Under **Settings → Branches**, require the CI check before merging into `main`.
 2. Under **Settings → Environments**, create `production`, and allow only the `main` branch to use it.
-3. On Cloudflare, create an API token from the **Edit Cloudflare Workers** option, limited to this one account. Cloudflare may refuse to let a limited token create a Worker that doesn't exist yet. Step 2 above normally creates it. If the first deployment is still refused, run `npm run build` in the main folder and then `npx wrangler deploy` once with your own login.
+3. On Cloudflare, under **Manage account → Account API tokens**, create a token called `evehauler-deploy`. Set its scope to **Specified Workers**, choose only `evehauler`, and give it the **Editor** role. It can then update this Worker, but can't delete it or touch anything else in the account. See [Cloudflare's guide to these roles](https://developers.cloudflare.com/workers/authorization/workers/).
 4. Add two secrets to the `production` environment: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 
 ### 4. Server
@@ -111,6 +125,8 @@ The first refresh takes a few minutes, because it downloads 30 days of sales. Af
 ### 6. Deploy the site
 
 On GitHub, open **Actions → Deploy → Run workflow** on `main`. It runs every check first and stops if one fails. Then open the address it prints, and plan a trip.
+
+If Cloudflare refuses the token, check that its scope still names `evehauler`. Don't widen it to the whole account. You can always deploy with your own login, as in **Cloudflare** step 5.
 
 ## Settings of the refresh job
 
