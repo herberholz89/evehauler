@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node src/main.ts",
+    "static-data": "node src/show-static-data.ts",
     "typecheck": "tsc -p .",
     "test": "vitest run"
   },
