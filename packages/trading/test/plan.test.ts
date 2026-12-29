@@ -105,7 +105,10 @@ test('a bulky item is swapped out when smaller ones earn more together', () => {
   ]);
 });
 
-test('11,000 items are planned in under 300 ms', () => {
+test.each([
+  ['ten items', {}],
+  ['fifty items on a large budget', { maxItems: 50, budgetIsk: 2e10 }],
+])('plans a full market of 11,000 items quickly: %s', (_, change) => {
   let seed = 7;
   const random = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
   const goods: Goods[] = Array.from({ length: 11_000 }, (_, i) => {
@@ -123,10 +126,10 @@ test('11,000 items are planned in under 300 ms', () => {
   // The best of several runs, so that other work on the computer doesn't count against it.
   const times = Array.from({ length: 5 }, () => {
     const start = performance.now();
-    planTrip(items, from, to, settings);
+    planTrip(items, from, to, { ...settings, ...change });
     return performance.now() - start;
   });
-  const trip = planTrip(items, from, to, settings);
+  const trip = planTrip(items, from, to, { ...settings, ...change });
   expect(trip.load.length).toBeGreaterThan(5);
   expect(Math.min(...times)).toBeLessThan(300);
 });

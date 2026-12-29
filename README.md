@@ -8,7 +8,7 @@ A free website that helps EVE Online players decide what to haul between trade h
 
 ## Working on it
 
-Needs Node 26 (`nvm use`).
+Needs Node 26 (`nvm use`) and `bzip2`, which macOS and most Linux systems have.
 
 ```bash
 npm ci

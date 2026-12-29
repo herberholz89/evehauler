@@ -79,7 +79,7 @@ Oracle may stop a free server that it thinks is idle. For Ampere (A1) servers th
    R2_SECRET_ACCESS_KEY=
    ```
 
-   `SITE_URL` is sent to ESI and EVE Ref so that they can see whose program is calling. It has no slash at the end.
+   `SITE_URL` is sent to ESI and EVE Ref so that they can see whose program is calling. Neither address has a slash at the end.
 
 4. Get the code, then start the job as described next.
 

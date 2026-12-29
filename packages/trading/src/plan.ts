@@ -29,8 +29,8 @@ const SEARCH_POOL = 12;
 const SEARCH_STEPS = 20_000;
 /** How many of the best items left out are tried in place of a loaded one. */
 const SWAP_POOL = 50;
-/** Stops the search on unusual markets. Ordinary ones settle in a few rounds. */
-const MAX_IMPROVEMENTS = 30;
+/** How many times swapping may look at an item, so that long loads don't keep the visitor waiting. */
+const SWAP_STEPS = 600_000;
 
 export function planTrip(items: ItemInfo[], source: HubFile, destination: HubFile, settings: TripSettings): Trip {
   const hidden: Record<HiddenReason, number> = {
@@ -218,35 +218,51 @@ function fill(start: Quantities, order: Option[], settings: TripSettings): Quant
   return quantities;
 }
 
+/** Goes round the loaded items, taking the best swap for each, until a whole round changes nothing. */
 function improve(start: Quantities, pool: Option[], settings: TripSettings): Quantities {
   let current = start;
-  let currentValue = valueOf(current);
-  for (let i = 0; i < MAX_IMPROVEMENTS; i++) {
-    const next = bestSwap(current, currentValue, pool, settings);
-    if (!next) break;
-    current = next;
-    currentValue = valueOf(current);
+  let steps = SWAP_STEPS;
+  for (let changed = true; changed && steps > 0;) {
+    changed = false;
+    for (const removed of [...current.keys()]) {
+      if (!current.has(removed)) continue;
+      const swaps = swapsFor(removed, current, pool);
+      // Whole swaps only, so the limit gives the same answer every time.
+      steps -= swaps.length * pool.length;
+      if (steps < 0) break;
+      const best = bestOf(swaps, current, pool, settings);
+      if (best === current) continue;
+      current = best;
+      changed = true;
+    }
   }
   return current;
 }
 
-function bestSwap(current: Quantities, value: number, pool: Option[], settings: TripSettings): Quantities | null {
-  let best: Quantities | null = null;
-  let bestValue = value;
-  for (const [removed, quantity] of current) {
-    for (const kept of new Set([0, Math.floor(quantity / 2), quantity - 1])) {
-      const reduced = new Map(current);
-      if (kept > 0 && removed.value(kept) > 0) reduced.set(removed, kept);
-      else reduced.delete(removed);
-      for (const added of pool) {
-        if (added === removed) continue;
-        const swapped = fill(reduced, [added, ...pool], settings);
-        const swappedValue = valueOf(swapped);
-        if (isBetter(swappedValue, bestValue)) {
-          best = swapped;
-          bestValue = swappedValue;
-        }
-      }
+type Swap = { reduced: Quantities; added: Option };
+
+/** Ways to take out all, half or one of an item and try another first. */
+function swapsFor(removed: Option, current: Quantities, pool: Option[]): Swap[] {
+  const quantity = current.get(removed) ?? 0;
+  return [...new Set([0, Math.floor(quantity / 2), quantity - 1])].flatMap((kept) => {
+    const reduced = new Map(current);
+    if (kept > 0 && removed.value(kept) > 0) reduced.set(removed, kept);
+    else reduced.delete(removed);
+    // More of an item that is already at its limit can't be added.
+    const useful = pool.filter((added) => added !== removed && current.get(added) !== added.candidate.limit);
+    return useful.map((added) => ({ reduced, added }));
+  });
+}
+
+function bestOf(swaps: Swap[], current: Quantities, pool: Option[], settings: TripSettings): Quantities {
+  let best = current;
+  let bestValue = valueOf(current);
+  for (const { reduced, added } of swaps) {
+    const swapped = fill(reduced, [added, ...pool], settings);
+    const value = valueOf(swapped);
+    if (isBetter(value, bestValue)) {
+      best = swapped;
+      bestValue = value;
     }
   }
   return best;
