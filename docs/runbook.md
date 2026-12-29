@@ -27,8 +27,11 @@ Commands that start with `npx wrangler` run on your own computer, from `apps/wor
    npx wrangler r2 bucket create evehauler-prices
    ```
 
-3. Under **R2 → Manage API tokens**, create a token called `refresh-job` with **Object Read & Write**, applied to the `evehauler-prices` bucket only. Keep its access key ID, secret access key and S3 endpoint for step 4.
-4. Set a usage notification for R2, well below the free allowance.
+3. Under **R2 → Manage API tokens**, create an **Account API token** called `refresh-job` with **Object Read & Write**, applied to the `evehauler-prices` bucket only. Keep its access key ID, secret access key and S3 endpoint for the **Server** section.
+4. Under **Notifications → Add → Budget Alert**, set an alert at $1 or the lowest amount allowed. This site should cost nothing, so any charge is worth knowing about. The alert covers the whole account, can arrive a day late, and doesn't stop usage or charges. See [Cloudflare's guide](https://developers.cloudflare.com/billing/manage/budget-alerts/).
+
+   Cloudflare's guides don't mention an alert for getting close to R2's free allowance, so look at R2's usage after the first day and then about once a month. Each month 10 GB of storage, 1 million writes (Class A) and 10 million reads (Class B) are free. Expect under 1 GB and about 130,000 writes.
+
 5. Deploy once with your own login. This creates the `evehauler` Worker, which has to exist before a key can be limited to it. Run the first command in the main folder and the second in `apps/worker`.
 
    ```bash
