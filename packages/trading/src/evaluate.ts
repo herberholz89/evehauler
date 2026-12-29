@@ -182,7 +182,8 @@ function largestGoodQuantity(candidate: Candidate, settings: TripSettings): numb
   return low;
 }
 
-function keptAfterFees({ skills, standings }: TripSettings): number {
+/** The share of a sale left after tax and broker fee, before the fee's minimum. */
+export function keptAfterFees({ skills, standings }: TripSettings): number {
   return 1 - salesTaxRate(skills.accounting) - brokerFeeRate(skills.brokerRelations, standings);
 }
 
