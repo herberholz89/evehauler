@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.angular/
+.wrangler/
+.idea/
+.superpowers/
+.claude/
+.env*
+.dev.vars*
+/data/
+/apps/refresh/data/
+test-results/
+playwright-report/
+.DS_Store

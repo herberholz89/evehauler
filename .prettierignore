@@ -1,0 +1,11 @@
+docs/
+LICENSE
+package-lock.json
+dist/
+.angular/
+.wrangler/
+data/
+test-results/
+playwright-report/
+.superpowers/
+.claude/
