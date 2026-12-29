@@ -17,7 +17,7 @@ import { formatDays, formatExact, formatIsk, formatNumber } from '../settings/am
             <div [class.total]="row.name === 'Profit'">
               <dt>{{ row.name }}</dt>
               <dd>{{ row.amount }}</dd>
-              <p>{{ row.note }}</p>
+              <dd class="note">{{ row.note }}</dd>
             </div>
           }
         </dl>

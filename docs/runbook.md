@@ -1,0 +1,235 @@
+# Runbook
+
+How to set EVE Hauler up, keep it running and fix it.
+
+| Part          | Runs on                          | Gets there by                       |
+| ------------- | -------------------------------- | ----------------------------------- |
+| Site, Worker  | Cloudflare Workers               | the **Deploy** workflow on GitHub   |
+| Price files   | Cloudflare R2, `evehauler-prices` | the refresh job                    |
+| Refresh job   | Oracle server, in Docker         | commands on the server              |
+| Alerts        | a private Discord channel        | the Worker, every 5 minutes         |
+
+Keys live in three places only: `/etc/evehauler/refresh.env` on the server, the `production` environment's secrets on GitHub, and the Worker's secrets on Cloudflare. Never put one in the repository, a message or a screenshot.
+
+## First-time setup
+
+Commands that start with `npx wrangler` run on your own computer, from `apps/worker`, after `npm ci` and `npx wrangler login`.
+
+### 1. Cloudflare
+
+1. Create an account, and turn on R2. It asks for a payment card, though this site should stay far inside the free allowance.
+2. Create the bucket. Keep its public access off, because the Worker serves the files.
+
+   ```bash
+   npx wrangler r2 bucket create evehauler-prices
+   ```
+
+3. Under **R2 → Manage API tokens**, create a token called `refresh-job` with **Object Read & Write**, applied to the `evehauler-prices` bucket only. Keep its access key ID, secret access key and S3 endpoint for step 4.
+4. Set a usage notification for R2, well below the free allowance.
+
+### 2. Discord
+
+1. Make a private channel, then **Edit channel → Integrations → Webhooks → New webhook**, and copy its address.
+2. Give it to the Worker. If wrangler offers to create the Worker first, agree.
+
+   ```bash
+   npx wrangler secret put DISCORD_WEBHOOK_URL
+   ```
+
+Without this secret, the check fails with an error in the Worker's logs and no alert is sent.
+
+### 3. GitHub
+
+1. Under **Settings → Branches**, require the CI check before merging into `main`.
+2. Under **Settings → Environments**, create `production`, and allow only the `main` branch to use it.
+3. On Cloudflare, create an API token from the **Edit Cloudflare Workers** option, limited to this one account. Cloudflare may refuse to let a limited token create a Worker that doesn't exist yet. Step 2 above normally creates it. If the first deployment is still refused, run `npm run build` in the main folder and then `npx wrangler deploy` once with your own login.
+4. Add two secrets to the `production` environment: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+
+### 4. Server
+
+Oracle may stop a free server that it thinks is idle. For Ampere (A1) servers that means processor, network **and** memory use all staying under 20% for 7 days. The job uses about 400 to 550 MB at its peak, so choose **1 processor and 2 GB of memory**, not the full free 12 GB. Check the memory graph after a week, and check [Oracle's rules](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) again if you get a warning email.
+
+1. Create the server with Ubuntu and your SSH public key. Allow only SSH (port 22) in, from your own address if it doesn't change.
+2. Sign in, install updates and Docker, and turn off passwords for SSH.
+
+   ```bash
+   sudo apt update && sudo apt full-upgrade -y
+   sudo apt install -y docker.io git unattended-upgrades
+   sudo dpkg-reconfigure -plow unattended-upgrades
+   echo 'PasswordAuthentication no' | sudo tee /etc/ssh/sshd_config.d/10-keys-only.conf
+   sudo sshd -t && sudo systemctl reload ssh
+   ```
+
+   Open a second connection before you close the first, to be sure you can still get in.
+
+3. Create the settings file, readable only by the administrator.
+
+   ```bash
+   sudo install -d -m 700 /etc/evehauler
+   sudo install -m 600 /dev/null /etc/evehauler/refresh.env
+   sudo nano /etc/evehauler/refresh.env
+   ```
+
+   ```ini
+   STORE=r2
+   SITE_URL=https://evehauler.<your-name>.workers.dev
+   R2_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+   R2_BUCKET=evehauler-prices
+   R2_ACCESS_KEY_ID=
+   R2_SECRET_ACCESS_KEY=
+   ```
+
+   `SITE_URL` is sent to ESI and EVE Ref so that they can see whose program is calling. It has no slash at the end.
+
+4. Get the code, then start the job as described next.
+
+   ```bash
+   sudo git clone https://github.com/herberholz89/evehauler.git /opt/evehauler
+   ```
+
+### 5. Start the refresh job
+
+The same commands start it the first time and update it later. The first time, `docker stop` and `docker rm` say there is no such container, which is fine.
+
+```bash
+cd /opt/evehauler
+sudo git pull
+sudo docker build -f apps/refresh/Dockerfile -t evehauler-refresh .
+sudo docker stop evehauler-refresh; sudo docker rm evehauler-refresh
+sudo docker run -d --name evehauler-refresh \
+  --restart unless-stopped --stop-timeout 60 --init \
+  --env-file /etc/evehauler/refresh.env \
+  -v evehauler-data:/data \
+  --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --memory 1g --pids-limit 200 \
+  --log-opt max-size=10m --log-opt max-file=5 \
+  evehauler-refresh
+```
+
+The first refresh takes a few minutes, because it downloads 30 days of sales. After that a round takes under a minute, then waits until ESI has newer orders. `docker ps` should still show the job running after a restart of the server.
+
+### 6. Deploy the site
+
+On GitHub, open **Actions → Deploy → Run workflow** on `main`. It runs every check first and stops if one fails. Then open the address it prints, and plan a trip.
+
+## Settings of the refresh job
+
+| Setting                                     | Meaning                                                             |
+| ------------------------------------------- | ------------------------------------------------------------------- |
+| `STORE`                                     | `r2` to publish, or `folder` to write to `DATA_DIR/public`          |
+| `DATA_DIR`                                  | Where it keeps sales, game data and its state. `/data` in Docker    |
+| `SITE_URL`                                  | The site's address. Needed with `r2`                                |
+| `R2_ENDPOINT`, `R2_BUCKET`                  | Where to publish                                                    |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`  | The key that can reach only that bucket                             |
+
+Adding `--once` refreshes each hub once and stops.
+
+## Reading the logs
+
+```bash
+sudo docker logs --tail 5 evehauler-refresh
+```
+
+Each round of the five hubs writes one line:
+
+```json
+{"level":"info","startedAt":"…","hubs":{"jita":{"result":"published","orders":427247,"dataTime":"…"}},"seconds":46,"peakMemoryMb":387}
+```
+
+| Result      | Meaning                                                                    |
+| ----------- | -------------------------------------------------------------------------- |
+| `published` | New prices are live                                                        |
+| `unchanged` | ESI had nothing newer                                                      |
+| `failed`    | The old prices stay up. `reason` says why, and the next round tries again |
+
+`"level":"error"` marks a round where any hub failed. `"level":"warn"` lines are about sales or game data, which can wait a day. To see only problems:
+
+```bash
+sudo docker logs --since 24h evehauler-refresh | grep -v '"level":"info"'
+```
+
+The Worker's logs are on Cloudflare, under **Workers → evehauler → Logs**.
+
+## What each alert means
+
+**"Prices are late: Jita (23 min old)."** That hub's prices are over 20 minutes old. Visitors see a warning. You are told once, not every 5 minutes.
+
+1. Is it around 11:00 EVE time (UTC)? ESI goes down with the daily maintenance. Wait 30 minutes.
+2. `sudo docker ps -a` on the server. If the job isn't running, read its logs, then `sudo docker start evehauler-refresh`.
+3. If it is running, look at the `reason` in the logs:
+
+| Reason mentions                 | What to do                                                                          |
+| ------------------------------- | ----------------------------------------------------------------------------------- |
+| ESI, a timeout or a page        | Look for an ESI outage. It recovers by itself                                       |
+| `answered 420` or `429`, or `ESI allowance` | It waits as long as ESI asks. Don't restart it, as that doesn't help                |
+| `under 70% of the usual`, or `no orders` | The download looked incomplete, so it was refused. Act only if it goes on for hours |
+| `R2 answered 401` or `403`      | The key is wrong or was removed. See **Replacing a leaked key**                     |
+| `R2 answered 5…`                | Cloudflare has a problem. It recovers by itself                                     |
+
+**"Prices are late: Jita (no prices found)."** `index.json` is missing, damaged or has no entry for that hub. Usual before the first refresh. Otherwise the next refresh writes it again, so check that the job is running.
+
+**"Prices are up to date again: Jita."** Nothing to do.
+
+**No alert, but the site shows old prices.** The check itself may be failing. Look in the Worker's logs for `DISCORD_WEBHOOK_URL is not set` or `Discord answered`.
+
+## Undoing a bad change
+
+**The site or Worker.** This puts back the version before the last one, within seconds. Then revert the change in the repository, or the next deployment brings it back.
+
+```bash
+npx wrangler rollback
+```
+
+**The refresh job.** Build an earlier version. `sudo git checkout main` returns to the newest later.
+
+```bash
+cd /opt/evehauler && sudo git log --oneline -10
+sudo git checkout <commit>
+```
+
+Then repeat step 5 without `git pull`.
+
+**Bad prices.** The last 12 versions of each hub are kept, which is about an hour. Stop the job first, or it replaces your change.
+
+1. `sudo docker stop evehauler-refresh`
+2. On Cloudflare, open the bucket's `hubs/<hub>/` folder, and pick the last good file. Its name is the time of its data.
+3. Fetch the index, set that hub's `file` and `dataTime` to match the good file, and put it back:
+
+   ```bash
+   npx wrangler r2 object get evehauler-prices/index.json --file index.json --remote
+   npx wrangler r2 object put evehauler-prices/index.json --file index.json --content-type application/json --remote
+   ```
+
+4. Fix the cause before you start the job again. Visitors get the change within a minute, on their next plan.
+
+## Moving the job to another machine
+
+Any machine with Docker and 2 GB of memory will do. Nothing has to be copied except the settings file.
+
+1. Follow **Server** steps 2 to 4 on the new machine, with the same `refresh.env`.
+2. Stop the job on the old machine: `sudo docker stop evehauler-refresh`. Two at once would double the calls to ESI and could overwrite each other's index.
+3. Start it on the new one, and check that every hub says `published`.
+4. On the old machine, remove the job and its settings: `sudo docker rm evehauler-refresh && sudo rm /etc/evehauler/refresh.env`.
+
+Moving takes a few minutes. Visitors keep the last prices meanwhile.
+
+## Replacing a leaked key
+
+Make the new key first, then remove the old one straight after.
+
+| Key                      | How to replace it                                                                                                                      |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| R2 key on the server     | New token as in **Cloudflare** step 3, edit `refresh.env`, repeat step 5 (a restart alone keeps the old key), then delete the old token |
+| Deploy token on GitHub   | New token as in **GitHub** step 3, replace the secret, run **Deploy**, then delete the old token                                      |
+| Discord webhook          | Delete the webhook in Discord, create another, then `npx wrangler secret put DISCORD_WEBHOOK_URL`                                    |
+| SSH key                  | Add the new public key to `~/.ssh/authorized_keys`, test it, then delete the old line                                                 |
+
+If a key was ever committed, replace it even after removing it from the history.
+
+## Testing the alerts
+
+Stop the job for 25 minutes, then start it again. Expect one "Prices are late" message, a warning on the site, and one "up to date again" message.
+
+```bash
+sudo docker stop evehauler-refresh
+```

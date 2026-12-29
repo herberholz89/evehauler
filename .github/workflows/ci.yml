@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Deploying runs these same checks first.
+  workflow_call:
 
 permissions:
   contents: read
@@ -22,3 +24,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser

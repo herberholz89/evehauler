@@ -45,6 +45,16 @@ app-root {
   min-height: 100dvh;
 }
 
+/* Browsers treat elements they don't know as text, even with blocks inside. */
+app-trip-page,
+app-trip-form,
+app-trip-table,
+app-item-panel,
+app-about-page,
+app-not-found-page {
+  display: block;
+}
+
 main,
 footer,
 header {
@@ -475,9 +485,10 @@ dt {
   overflow-wrap: anywhere;
 }
 
-.breakdown p {
+.breakdown .note {
   flex-basis: 100%;
   margin: 0;
+  text-align: left;
   color: var(--quiet);
   font-size: 0.85rem;
 }
