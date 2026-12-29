@@ -1,0 +1,74 @@
+import { HUB_IDS } from '@evehauler/trading';
+import type { HubFile, HubId, ItemInfo, ItemPrices, PriceIndex, StaticFile } from '@evehauler/trading';
+
+const base: ItemPrices = {
+  sell: [],
+  buy: [],
+  usualPrice: 200,
+  medianAverage: 190,
+  soldPerDay: 100,
+  daysSold14: 14,
+  daysSold30: 30,
+  nearStock: 50,
+  fairStock: 50,
+  usualStock: null,
+  updated3h: 1,
+  updated24h: 2,
+};
+const route = { highSec: { jumps: 15, lowestSecurity: 0.5 }, shortest: { jumps: 12, lowestSecurity: 0.3 } };
+
+/**
+ * Prices as the site would download them. Three items are worth taking from Jita to anywhere:
+ * Widget earns most, then Gadget, then Sprocket. A fourth rarely sells.
+ */
+export class FakePrices {
+  requests: string[] = [];
+  missing = new Set<string>();
+  down = false;
+  index: PriceIndex = { formatVersion: 1, hubs: {} };
+  files = new Map<string, unknown>();
+
+  constructor(dataTimes: Partial<Record<HubId, string>> = {}, fallback = '2026-12-24T10:00:00.000Z') {
+    const items: ItemInfo[] = [
+      { typeId: 1, name: 'Widget', volume: 2, buildable: false },
+      { typeId: 2, name: 'Gadget', volume: 5, buildable: false },
+      { typeId: 3, name: 'Sprocket', volume: 1, buildable: true },
+      { typeId: 4, name: 'Dust collector', volume: 1, buildable: false },
+    ];
+    const routes = Object.fromEntries(
+      HUB_IDS.flatMap((a) => HUB_IDS.filter((b) => a !== b).map((b) => [`${a}-${b}`, route])),
+    ) as StaticFile['routes'];
+    this.files.set('static.json', { formatVersion: 1, items, routes } satisfies StaticFile);
+    for (const hub of HUB_IDS) this.publish(hub, dataTimes[hub] ?? fallback);
+  }
+
+  publish(hub: HubId, dataTime: string): void {
+    const cheap = hub === 'jita';
+    const sell = (low: number, high: number): Partial<ItemPrices> => ({ sell: [cheap ? [low, 500] : [high, 50]] });
+    const file: HubFile = {
+      formatVersion: 1,
+      hub,
+      dataTime,
+      items: {
+        '1': { ...base, ...sell(100, 200) },
+        '2': { ...base, ...sell(150, 200) },
+        '3': { ...base, ...sell(160, 200), fairStock: 400 },
+        '4': { ...base, ...sell(10, 200), daysSold14: 2 },
+      },
+    };
+    const key = `hubs/${hub}/${dataTime.replace(/\D/g, '-')}.json`;
+    const old = this.index.hubs[hub]?.file;
+    if (old) this.files.delete(old);
+    this.files.set(key, file);
+    this.index = structuredClone(this.index);
+    this.index.hubs[hub] = { file: key, dataTime, publishedAt: dataTime };
+  }
+
+  readonly fetch = (key: string): Promise<Response> => {
+    this.requests.push(key);
+    if (this.down) return Promise.reject(new TypeError('Failed to fetch'));
+    const body = key === 'index.json' ? this.index : this.files.get(key);
+    if (!body || this.missing.has(key)) return Promise.resolve(new Response('Not found', { status: 404 }));
+    return Promise.resolve(new Response(JSON.stringify(body)));
+  };
+}

@@ -1,0 +1,13 @@
+**/node_modules
+**/dist
+**/data
+**/.angular
+**/.wrangler
+**/test
+.git
+.idea
+.superpowers
+.claude
+.env*
+docs
+e2e

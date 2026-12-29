@@ -1,0 +1,337 @@
+/** Picks what to load. Section 5.8 of the design. */
+
+import { evaluate, keptAfterFees, meetsReturn, priceLine } from './evaluate.ts';
+import type { Candidate, Competition, HiddenReason, Line, TripSettings } from './evaluate.ts';
+import type { HubFile, ItemInfo } from './files.ts';
+
+export type LeftOutReason = 'contested' | 'did-not-fit';
+
+export interface Trip {
+  load: Line[];
+  others: { line: Line; reason: LeftOutReason }[];
+  hidden: Record<HiddenReason, number>;
+  profit: number;
+  cost: number;
+  volume: number;
+}
+
+/** How much a trade counts when choosing the load. The profit shown is never changed. */
+const RANKING_WEIGHT: Record<TripSettings['updates'], Record<Competition, number>> = {
+  rarely: { Low: 1, Medium: 0.5, High: 0 },
+  daily: { Low: 1, Medium: 1, High: 0.5 },
+  often: { Low: 1, Medium: 1, High: 1 },
+};
+
+/** How many of the greedy results are improved. */
+const STARTS = 2;
+/** How many items the search of combinations covers, and how long it may take. */
+const SEARCH_POOL = 12;
+const SEARCH_STEPS = 20_000;
+/** How many of the best items left out are tried in place of a loaded one. */
+const SWAP_POOL = 50;
+/** How many times swapping may look at an item, so that long loads don't keep the visitor waiting. */
+const SWAP_STEPS = 600_000;
+
+export function planTrip(items: ItemInfo[], source: HubFile, destination: HubFile, settings: TripSettings): Trip {
+  const hidden: Record<HiddenReason, number> = {
+    'rarely-sells': 0,
+    'stock-ahead': 0,
+    'high-price-only': 0,
+    'unclear-price': 0,
+    'too-slow': 0,
+    'low-return': 0,
+  };
+  const candidates: Candidate[] = [];
+  for (const item of [...items].sort((a, b) => a.typeId - b.typeId)) {
+    const prices = source.items[item.typeId];
+    if (!prices) continue;
+    const verdict = evaluate(item, prices, destination.items[item.typeId], settings);
+    if (verdict.kind === 'hidden') hidden[verdict.reason] += 1;
+    if (verdict.kind === 'candidate') candidates.push(verdict.candidate);
+  }
+
+  const weights = RANKING_WEIGHT[settings.updates];
+  const options = candidates.map((candidate) => new Option(candidate, weights[candidate.competition], settings));
+  const quantities = chooseLoad(
+    options.filter((option) => option.weight > 0 && option.alone > 0),
+    settings,
+  );
+
+  const load: Line[] = [];
+  const others: Trip['others'] = [];
+  for (const option of options) {
+    const { candidate, weight, alone } = option;
+    const quantity = quantities.get(option);
+    if (quantity) load.push(priceLine(candidate, quantity, settings));
+    else {
+      const line = priceLine(candidate, alone || candidate.limit, settings);
+      others.push({ line, reason: weight === 0 ? 'contested' : 'did-not-fit' });
+    }
+  }
+  load.sort(byProfit);
+  others.sort((a, b) => byProfit(a.line, b.line));
+
+  const total = (key: 'profit' | 'cost' | 'volume') => load.reduce((sum, line) => sum + line[key], 0);
+  return { load, others, hidden, profit: total('profit'), cost: total('cost'), volume: total('volume') };
+}
+
+function byProfit(a: Line, b: Line): number {
+  return b.profit - a.profit || a.item.typeId - b.item.typeId;
+}
+
+/** A candidate with its running totals, so quantities can be compared quickly. */
+class Option {
+  readonly candidate: Candidate;
+  readonly weight: number;
+  /** The quantity that would be loaded if this were the only item. */
+  readonly alone: number;
+  /** No unit can earn more than this, whatever the quantity. */
+  readonly mostPerUnit: number;
+  readonly #settings: TripSettings;
+  readonly #lines = new Map<number, { cost: number; value: number }>();
+
+  constructor(candidate: Candidate, weight: number, settings: TripSettings) {
+    this.candidate = candidate;
+    this.weight = weight;
+    this.#settings = settings;
+    const { levels, sellPrice } = candidate;
+    this.mostPerUnit = weight * (sellPrice * keptAfterFees(settings) - (levels[0]?.[0] ?? sellPrice));
+    this.alone = this.most(settings.cargoM3, settings.budgetIsk);
+  }
+
+  /** The largest quantity that fits and still gives the minimum return, or 0. */
+  most(space: number, budget: number): number {
+    const { limit, item } = this.candidate;
+    let quantity = item.volume > 0 ? Math.min(limit, Math.floor(space / item.volume)) : limit;
+    if (quantity < 1) return 0;
+    if (this.cost(quantity) > budget) quantity = this.#affordable(budget);
+    return quantity > 0 && this.value(quantity) > 0 ? quantity : 0;
+  }
+
+  cost(quantity: number): number {
+    return this.#line(quantity).cost;
+  }
+
+  /** Profit as counted for ranking, or 0 if the quantity is too small to give the minimum return. */
+  value(quantity: number): number {
+    return this.#line(quantity).value;
+  }
+
+  #line(quantity: number): { cost: number; value: number } {
+    if (quantity === 0) return { cost: 0, value: 0 };
+    let known = this.#lines.get(quantity);
+    if (!known) {
+      const line = priceLine(this.candidate, quantity, this.#settings);
+      known = { cost: line.cost, value: meetsReturn(line, this.#settings) ? line.profit * this.weight : 0 };
+      this.#lines.set(quantity, known);
+    }
+    return known;
+  }
+
+  #affordable(budget: number): number {
+    let quantity = 0;
+    let left = budget;
+    for (const [price, available] of this.candidate.levels) {
+      const bought = Math.min(available, Math.floor(left / price));
+      quantity += bought;
+      left -= bought * price;
+      if (bought < available) break;
+    }
+    // Dividing can round up at the edge, so check against the exact cost.
+    while (quantity > 0 && this.cost(quantity) > budget) quantity -= 1;
+    return quantity;
+  }
+}
+
+type Quantities = Map<Option, number>;
+
+/**
+ * Fills the hold greedily under several weightings of space, budget and item count, then improves
+ * the best results by swapping part or all of a loaded item for something else.
+ */
+function chooseLoad(options: Option[], settings: TripSettings): Quantities {
+  const starts = weightings().map((weighting) => {
+    const order = rank(options, weighting, settings);
+    const quantities = fill(new Map(), order, settings);
+    return { order, quantities, value: valueOf(quantities) };
+  });
+  starts.sort((a, b) => b.value - a.value);
+
+  let best: Quantities = new Map();
+  let bestValue = 0;
+  for (const { order, quantities } of starts.slice(0, STARTS)) {
+    const swapped = improve(quantities, order.slice(0, SWAP_POOL + settings.maxItems), settings);
+    const pool = new Set([...order.filter((option) => swapped.has(option)), ...order].slice(0, SEARCH_POOL));
+    const improved = searchCombinations(swapped, [...pool], settings);
+    const value = valueOf(improved);
+    if (isBetter(value, bestValue)) {
+      best = improved;
+      bestValue = value;
+    }
+  }
+  return best;
+}
+
+type Weighting = [space: number, budget: number, slots: number];
+
+function weightings(): Weighting[] {
+  const all: Weighting[] = [];
+  for (let space = 0; space <= 4; space++) {
+    for (let budget = 0; budget <= 4 - space; budget++) all.push([space, budget, 4 - space - budget]);
+  }
+  return all;
+}
+
+function rank(options: Option[], [space, budget, slots]: Weighting, settings: TripSettings): Option[] {
+  const scored = options.map((option) => {
+    const { alone, candidate } = option;
+    const used =
+      (space * alone * candidate.item.volume) / settings.cargoM3 +
+      (budget * option.cost(alone)) / settings.budgetIsk +
+      slots / settings.maxItems;
+    return { option, score: option.value(alone) / used };
+  });
+  scored.sort((a, b) => b.score - a.score || a.option.candidate.item.typeId - b.option.candidate.item.typeId);
+  return scored.map(({ option }) => option);
+}
+
+/** Adds as much as fits of each option in turn, topping up what is already loaded. */
+function fill(start: Quantities, order: Option[], settings: TripSettings): Quantities {
+  const quantities = new Map(start);
+  let space = settings.cargoM3;
+  let budget = settings.budgetIsk;
+  for (const [option, quantity] of quantities) {
+    space -= quantity * option.candidate.item.volume;
+    budget -= option.cost(quantity);
+  }
+  for (const option of order) {
+    const current = quantities.get(option) ?? 0;
+    if (current === 0 && quantities.size >= settings.maxItems) continue;
+    if (current === option.candidate.limit) continue;
+    const { volume } = option.candidate.item;
+    const quantity = option.most(space + current * volume, budget + option.cost(current));
+    if (quantity <= current) continue;
+    space -= (quantity - current) * volume;
+    budget -= option.cost(quantity) - option.cost(current);
+    quantities.set(option, quantity);
+  }
+  return quantities;
+}
+
+/** Goes round the loaded items, taking the best swap for each, until a whole round changes nothing. */
+function improve(start: Quantities, pool: Option[], settings: TripSettings): Quantities {
+  let current = start;
+  let steps = SWAP_STEPS;
+  for (let changed = true; changed && steps > 0;) {
+    changed = false;
+    for (const removed of [...current.keys()]) {
+      if (!current.has(removed)) continue;
+      const swaps = swapsFor(removed, current, pool);
+      // Whole swaps only, so the limit gives the same answer every time.
+      steps -= swaps.length * pool.length;
+      if (steps < 0) break;
+      const best = bestOf(swaps, current, pool, settings);
+      if (best === current) continue;
+      current = best;
+      changed = true;
+    }
+  }
+  return current;
+}
+
+type Swap = { reduced: Quantities; added: Option };
+
+/** Ways to take out all, half or one of an item and try another first. */
+function swapsFor(removed: Option, current: Quantities, pool: Option[]): Swap[] {
+  const quantity = current.get(removed) ?? 0;
+  return [...new Set([0, Math.floor(quantity / 2), quantity - 1])].flatMap((kept) => {
+    const reduced = new Map(current);
+    if (kept > 0 && removed.value(kept) > 0) reduced.set(removed, kept);
+    else reduced.delete(removed);
+    // More of an item that is already at its limit can't be added.
+    const useful = pool.filter((added) => added !== removed && current.get(added) !== added.candidate.limit);
+    return useful.map((added) => ({ reduced, added }));
+  });
+}
+
+function bestOf(swaps: Swap[], current: Quantities, pool: Option[], settings: TripSettings): Quantities {
+  let best = current;
+  let bestValue = valueOf(current);
+  for (const { reduced, added } of swaps) {
+    const swapped = fill(reduced, [added, ...pool], settings);
+    const value = valueOf(swapped);
+    if (isBetter(value, bestValue)) {
+      best = swapped;
+      bestValue = value;
+    }
+  }
+  return best;
+}
+
+/**
+ * Tries combinations of the given options, skipping any that can't beat the best load so far. It
+ * settles small choices exactly, which swaps alone can miss, and gives up after a fixed number of
+ * steps on large ones.
+ */
+function searchCombinations(start: Quantities, options: Option[], settings: TripSettings): Quantities {
+  // The most that options from each position on could add: in total, for each m³, and for each ISK.
+  const ceilings = [{ total: 0, perM3: 0, perIsk: 0 }];
+  for (const option of [...options].reverse()) {
+    const next = ceilings[0] ?? { total: 0, perM3: 0, perIsk: 0 };
+    const { volume } = option.candidate.item;
+    ceilings.unshift({
+      total: next.total + option.mostPerUnit * option.candidate.limit,
+      perM3: Math.max(next.perM3, volume > 0 ? option.mostPerUnit / volume : Infinity),
+      perIsk: Math.max(next.perIsk, option.mostPerUnit / option.cost(1)),
+    });
+  }
+
+  let best = start;
+  let bestValue = valueOf(start);
+  let steps = 0;
+  const chosen: Quantities = new Map();
+  const visit = (position: number, space: number, budget: number, value: number): void => {
+    if (isBetter(value, bestValue)) {
+      best = new Map(chosen);
+      bestValue = value;
+    }
+    const option = options[position];
+    const ceiling = ceilings[position];
+    if (!option || !ceiling || chosen.size >= settings.maxItems || ++steps > SEARCH_STEPS) return;
+    const room = Math.min(ceiling.total, ceiling.perM3 * space, ceiling.perIsk * budget);
+    if (!isBetter(value + room, bestValue)) return;
+
+    for (const quantity of amountsToTry(option.most(space, budget))) {
+      const added = option.value(quantity);
+      if (added <= 0) continue;
+      chosen.set(option, quantity);
+      visit(
+        position + 1,
+        space - quantity * option.candidate.item.volume,
+        budget - option.cost(quantity),
+        value + added,
+      );
+      chosen.delete(option);
+    }
+    visit(position + 1, space, budget, value);
+  };
+  visit(0, settings.cargoM3, settings.budgetIsk, 0);
+  return best;
+}
+
+/** Every amount when there are few, otherwise quarters. */
+function amountsToTry(most: number): number[] {
+  if (most <= 12) return Array.from({ length: most }, (_, i) => most - i);
+  return [1, 0.75, 0.5, 0.25].map((share) => Math.floor(most * share));
+}
+
+function valueOf(quantities: Quantities): number {
+  let total = 0;
+  for (const [option, quantity] of quantities) total += option.value(quantity);
+  return total;
+}
+
+/** Ignores rounding noise, so equal loads never replace each other. */
+function isBetter(value: number, than: number): boolean {
+  return value > than + 1e-6 + than * 1e-9;
+}

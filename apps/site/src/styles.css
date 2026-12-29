@@ -1,0 +1,658 @@
+/*
+ * The whole site's styles. Components have none of their own, because Angular would add them as
+ * inline styles, which the content security policy blocks.
+ */
+
+:root {
+  --page: #e8edf2;
+  --surface: #ffffff;
+  --sunken: #dde4eb;
+  --line: #b9c5d0;
+  --control: #667789;
+  --ink: #17212b;
+  --quiet: #465463;
+  --amber: #f2a93b;
+  --amber-dark: #8a4b00;
+  --problem: #a3231b;
+  --problem-back: #fdeceb;
+  --warning-back: #fff2d9;
+  --radius: 6px;
+  color-scheme: light;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--page);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+app-root {
+  display: grid;
+  grid-template: auto 1fr auto / minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+/* Browsers treat elements they don't know as text, even with blocks inside. */
+app-trip-page,
+app-trip-form,
+app-trip-table,
+app-item-panel,
+app-about-page,
+app-not-found-page {
+  display: block;
+}
+
+main,
+footer,
+header {
+  width: 100%;
+  max-width: 80rem;
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+}
+
+main {
+  padding-block: 1.25rem 3rem;
+  outline: none;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+h1 {
+  margin: 0 0 1rem;
+  font-size: 1.75rem;
+}
+
+h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.35rem;
+}
+
+h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+a {
+  color: var(--amber-dark);
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+button,
+input,
+select {
+  min-height: 2.75rem;
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute;
+  z-index: 1;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  transform: translateY(-110%);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+/* Header and footer */
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  align-items: center;
+  padding-block: 0.5rem;
+}
+
+header a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+header nav {
+  display: flex;
+  gap: 1.25rem;
+}
+
+header nav a:hover,
+header nav a[aria-current] {
+  text-decoration: underline;
+  text-decoration-color: var(--amber);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 0.4em;
+}
+
+.site-name {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.age {
+  margin: 0 0 0 auto;
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+footer {
+  padding-block: 1rem;
+  border-top: 1px solid var(--line);
+  color: var(--quiet);
+  font-size: 0.9rem;
+}
+
+/* Form */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+label {
+  font-size: 0.9rem;
+  color: var(--quiet);
+}
+
+input,
+select {
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  background: var(--surface);
+  border: 1px solid var(--control);
+  border-radius: var(--radius);
+}
+
+[aria-invalid='true'] {
+  border-color: var(--problem);
+  box-shadow: inset 0 0 0 1px var(--problem);
+}
+
+.problem {
+  margin: 0.25rem 0 0;
+  color: var(--problem);
+  font-size: 0.9rem;
+}
+
+.hint {
+  margin: 0.25rem 0 0;
+  color: var(--quiet);
+  font-size: 0.9rem;
+}
+
+.strip {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr 1.2fr auto;
+  background: var(--surface);
+  border: 1px solid var(--control);
+  border-radius: var(--radius);
+}
+
+.strip .field {
+  padding: 0.5rem 0.75rem;
+  border-right: 1px solid var(--line);
+}
+
+.strip input,
+.strip select {
+  padding-inline: 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+  background: transparent;
+  border: 0;
+  border-radius: 2px;
+}
+
+/* Browsers indent a select's text by this much, which would put it out of line with its label. */
+.strip select {
+  width: calc(100% + 4px);
+  margin-left: -4px;
+}
+
+.strip [aria-invalid='true'] {
+  box-shadow: inset 0 -2px 0 var(--problem);
+}
+
+.primary {
+  min-width: 8rem;
+  padding-inline: 1.5rem;
+  font-weight: 700;
+  background: var(--amber);
+  border: 0;
+  border-radius: 0 5px 5px 0;
+}
+
+.primary:hover {
+  background: #e79a24;
+}
+
+details {
+  margin-top: 0.5rem;
+}
+
+summary {
+  width: fit-content;
+  padding-block: 0.65rem;
+  cursor: pointer;
+}
+
+.options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 1.5rem;
+  padding: 1rem;
+  background: var(--sunken);
+  border-radius: var(--radius);
+}
+
+fieldset {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  padding: 0 0 0.5rem;
+  font-weight: 700;
+}
+
+/* Results */
+
+.notice {
+  margin: 1.25rem 0 0;
+  padding: 0.75rem 1rem;
+  background: var(--problem-back);
+  border: 1px solid var(--problem);
+  border-radius: var(--radius);
+}
+
+.notice p {
+  margin: 0 0 0.5rem;
+}
+
+.notice button {
+  padding-inline: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--control);
+  border-radius: var(--radius);
+}
+
+.notice.stale {
+  margin: 0 0 1rem;
+  background: var(--warning-back);
+  border-color: var(--amber-dark);
+}
+
+.results {
+  margin-top: 1.75rem;
+}
+
+.results[aria-busy='true'] {
+  opacity: 0.6;
+}
+
+dl,
+dd {
+  margin: 0;
+}
+
+.totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 2.5rem;
+  margin-bottom: 1.25rem;
+}
+
+dt {
+  color: var(--quiet);
+  font-size: 0.9rem;
+}
+
+.totals dd {
+  font-size: 1.2rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.load {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.load th,
+.load td {
+  padding: 0.25rem 0.6rem;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+
+.load .number {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.load .profit {
+  font-weight: 700;
+}
+
+.load thead th {
+  background: var(--sunken);
+}
+
+.load button {
+  padding: 0;
+  text-align: inherit;
+  background: none;
+  border: 0;
+}
+
+.load thead button {
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Every heading keeps room for its arrow, so sorting never moves the columns. */
+.load thead button::after {
+  display: inline-block;
+  width: 1em;
+  text-align: center;
+  content: '';
+}
+
+.load thead [aria-sort='ascending'] button::after {
+  content: '▲' / '';
+}
+
+.load thead [aria-sort='descending'] button::after {
+  content: '▼' / '';
+}
+
+.load .item-name {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  width: 100%;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.load .item-name::before {
+  flex: none;
+  color: var(--amber-dark);
+  content: '▸' / '';
+}
+
+.load .item-name[aria-expanded='true']::before {
+  content: '▾' / '';
+}
+
+.load .item:hover {
+  background: #f4f7fa;
+}
+
+.load .panel-row td {
+  padding: 0;
+}
+
+.panel {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 1.5rem;
+  padding: 1rem;
+  background: #f4f7fa;
+}
+
+.panel section {
+  min-width: 0;
+}
+
+.panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.panel li,
+.breakdown div,
+.facts div {
+  padding-block: 0.3rem;
+  border-bottom: 1px solid var(--line);
+}
+
+/* An amount too long to sit beside its name moves below it, rather than splitting. */
+.breakdown div,
+.facts div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  align-items: baseline;
+}
+
+.breakdown dd,
+.facts dd {
+  margin-left: auto;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.breakdown .note {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: left;
+  color: var(--quiet);
+  font-size: 0.85rem;
+}
+
+.breakdown .total {
+  font-weight: 700;
+  border-bottom: 0;
+}
+
+.panel .hubs li {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr) auto;
+  gap: 0 0.75rem;
+}
+
+.panel .orders li {
+  overflow-wrap: anywhere;
+}
+
+.sort-by {
+  display: none;
+}
+
+.empty {
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.others {
+  margin: 1rem 0 0;
+}
+
+.hidden-trades {
+  margin-top: 1.25rem;
+}
+
+.hidden-trades ul {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.prose {
+  max-width: 42rem;
+}
+
+.prose h2 {
+  margin-top: 1.75rem;
+}
+
+/* Phones, and any screen zoomed in far enough to have as little room */
+
+@media (max-width: 60rem) {
+  .strip {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .strip .field {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .strip .field:nth-child(even) {
+    border-right: 0;
+  }
+
+  .primary {
+    grid-column: 1 / -1;
+    min-height: 3rem;
+    border-radius: 0 0 5px 5px;
+  }
+
+  .sort-by {
+    display: flex;
+    max-width: 20rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .load,
+  .load tbody,
+  .load th[scope='row'],
+  .load .panel-row,
+  .load .panel-row td {
+    display: block;
+  }
+
+  .load {
+    background: none;
+    border: 0;
+  }
+
+  .load thead {
+    display: none;
+  }
+
+  .load .item {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(7rem, 100%), 1fr));
+    gap: 0.5rem 1rem;
+    padding: 0.5rem 0.75rem 0.75rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .load .item:not(:first-child) {
+    margin-top: 0.75rem;
+  }
+
+  .load .item.open {
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+
+  .load .panel-row {
+    border: 1px solid var(--line);
+    border-top: 0;
+  }
+
+  .load th[scope='row'] {
+    grid-column: 1 / -1;
+  }
+
+  .load th[scope='row'],
+  .load td {
+    padding: 0;
+    border: 0;
+  }
+
+  .load td[data-label] {
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .load td[data-label]::before {
+    display: block;
+    color: var(--quiet);
+    font-size: 0.85rem;
+    font-weight: 400;
+    content: attr(data-label) / '';
+  }
+}
+
+@media (max-width: 30rem) {
+  main,
+  header,
+  footer {
+    padding-inline: 1rem;
+  }
+
+  .age {
+    width: 100%;
+    margin: 0;
+  }
+}
+
+/* A phone with its text enlarged */
+@media (max-width: 17rem) {
+  .strip,
+  .panel .hubs li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .strip .field {
+    border-right: 0;
+  }
+}

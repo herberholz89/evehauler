@@ -415,7 +415,9 @@ test('age is rounded down', () => expect(ageText('2026-12-24T10:00:00Z', new Dat
   - settings and skills survive a reload, and damaged saved settings fall back to defaults.
 - [ ] **Step 4: Implement until the tests pass.** Fields, defaults and columns come from 4.2; the "How I'll sell" and "Route" choices wait for Phase 2, and high-sec jumps are shown. The About page carries the unofficial-site and trademark notice from section 10, and names ESI and EVE Ref as sources.
 - [ ] **Step 5: Try it with the real files from Task 7** at 1280 and 375 pixels wide. Expected: the fields never wrap on desktop, form a two-by-two grid on phones, and nothing scrolls sideways.
-- [ ] **Step 6: Commit** `add trip planner page`
+- [ ] **Step 6: Stress-test the page** with the `break-ui` skill (`break-ui trip planner + fix`). Use the longest real item names, trillion-ISK totals, one result, no results, a full load and missing prices, at 320, 375 and 1280 pixels and at 200% zoom. The longest names come from the Task 7 files. Expected: no Broken or Ugly findings remain. Design choices with more than one right answer are listed for the owner.
+- [ ] **Step 7: Keep test data off the live site.** The "Demo data / Worst case" switch and its data load only in development. Add a test that searches the production build for both and finds neither.
+- [ ] **Step 8: Commit** `add trip planner page`
 
 ---
 
@@ -466,12 +468,19 @@ test('age is rounded down', () => expect(ageText('2026-12-24T10:00:00Z', new Dat
 ### Phase 4: Ready for visitors
 
 - Final colours, type, logo and spacing, using the front-end design skill
+- A design review with the `impeccable` skill, once the final look is built and before the stress test: `critique`, then `audit`, then `polish`
+  - Install it only when this step begins, for this project only and without its hooks
+  - Change its description to "Use only when the owner or a plan step names impeccable", so ordinary interface work doesn't start it
+  - Run each of the three commands once, in that order, as part of this step. The owner doesn't need to type them
+  - When the step is finished, set `disable-model-invocation: true`, so that from then on only the owner can start it
+  - The approved cargo hold design wins wherever its advice disagrees
+- A second stress test with the `break-ui` skill, covering every page in its final look
 - 25 hub pages, three guides, sitemap and page descriptions
 - Anonymous monthly counts with an off switch, and a privacy page
 - Feedback form with spam protection
 - Data status section
 
-**Finished when** automated accessibility checks are clean and all main tasks work with a keyboard and a screen reader.
+**Finished when** automated accessibility checks are clean, the stress test leaves no Broken or Ugly findings, and all main tasks work with a keyboard and a screen reader.
 
 ### Phase 5: Launch checks
 

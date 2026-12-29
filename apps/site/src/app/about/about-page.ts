@@ -1,0 +1,49 @@
+import { Component } from '@angular/core';
+import { SITE_NAME } from '../site';
+
+@Component({
+  selector: 'app-about-page',
+  template: `
+    <article class="prose">
+      <h1>About {{ name }}</h1>
+      <p>
+        {{ name }} is a free site that helps EVE Online players choose what to haul between trade hubs. There is no
+        login and there are no ads.
+      </p>
+
+      <h2>Where the numbers come from</h2>
+      <ul>
+        <li>
+          Market orders come from
+          <a href="https://developers.eveonline.com/docs/services/esi/overview/">ESI</a>, the game's official data
+          service. Each hub is refreshed about every five minutes.
+        </li>
+        <li>
+          Sales history comes from <a href="https://everef.net/">EVE Ref</a>. It covers a whole region, not only the
+          hub.
+        </li>
+        <li>Item names, volumes and routes come from the game's published static data.</li>
+      </ul>
+
+      <h2>What a profit means here</h2>
+      <p>
+        Every profit assumes that you buy from sell orders, list the goods at the planned price and sell all of them
+        there. The planned price is the cheaper of today's lowest price and the usual price over the last 30 days.
+        Prices can move while you fly, so treat a profit as an estimate and not a promise.
+      </p>
+
+      <h2>Your settings</h2>
+      <p>Your settings, skills and standings are kept only in this browser. They are never sent anywhere.</p>
+
+      <h2>Legal</h2>
+      <p>
+        {{ name }} is an unofficial fan site. It is not affiliated with or endorsed by Fenris Creations or CCP hf. EVE
+        Online, the EVE logo and all associated names and designs are the trademarks or registered trademarks of their
+        owner. All rights are reserved worldwide.
+      </p>
+    </article>
+  `,
+})
+export class AboutPage {
+  protected readonly name = SITE_NAME;
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@evehauler/refresh",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "static-data": "node src/show-static-data.ts",
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@evehauler/trading": "*",
+    "aws4fetch": "^1.0.20"
+  }
+}

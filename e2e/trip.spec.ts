@@ -1,0 +1,192 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test as base } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+
+/** Four minutes after the sample's Jita prices. */
+const SAMPLE_TIME = '2026-12-29T06:14:30Z';
+
+/** Every test also fails on a script error, or on anything the content security policy blocks. */
+const test = base.extend<{ problems: string[] }>({
+  problems: [
+    async ({ page }, use) => {
+      const problems: string[] = [];
+      page.on('pageerror', (error) => problems.push(error.message));
+      page.on('console', (message) => {
+        // A download that fails on purpose is logged by the browser itself.
+        if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) {
+          problems.push(message.text());
+        }
+      });
+      await page.clock.setFixedTime(SAMPLE_TIME);
+      await use(problems);
+      expect(problems).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+const status = (page: Page) => page.getByRole('status');
+const itemNames = (page: Page) => page.locator('.item-name');
+const profitOf = (page: Page) => page.locator('.totals .profit');
+const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 600;
+
+async function plan(page: Page): Promise<void> {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Plan trip' }).click();
+  await expect(status(page)).toHaveText('Jita to Dodixie: 10 items, 144M ISK expected profit');
+}
+
+async function expectAccessible(page: Page): Promise<void> {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
+    .analyze();
+  expect(violations.map(({ id, impact, nodes }) => ({ id, impact, where: nodes.map((node) => node.target) }))).toEqual(
+    [],
+  );
+}
+
+async function expectNoSidewaysScroll(page: Page): Promise<void> {
+  const extra = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(extra).toBe(0);
+}
+
+/** Moves with the Tab key alone, and checks that the focus can be seen when it gets there. */
+async function tabTo(page: Page, target: Locator): Promise<void> {
+  await expect(target).toBeVisible();
+  for (let i = 0; i < 80; i++) {
+    if (await target.evaluate((element) => element === document.activeElement)) {
+      expect(await target.evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe('none');
+      return;
+    }
+    await page.keyboard.press('Tab');
+  }
+  throw new Error('Tab never reached it');
+}
+
+test('plans a trip, sorts it, opens an item and changes the budget', async ({ page }) => {
+  await plan(page);
+  await expect(page.getByText('Prices 4 min old')).toBeVisible();
+  await expect(itemNames(page).first()).toHaveText('Legion Propulsion - Wake Limiter');
+  await expect(profitOf(page)).toHaveText('144M ISK');
+  await expect(page.getByText('15 jumps, all high-sec')).toBeVisible();
+
+  if (isPhone(page)) await page.getByLabel('Sort by').selectOption({ label: 'Item, A to Z' });
+  else await page.getByRole('button', { name: 'Item', exact: true }).click();
+  await expect(itemNames(page).first()).toHaveText('Breacher Pod Launcher Operation');
+
+  // Worked out by hand in fixtures/README.md.
+  await page.getByRole('button', { name: 'Cryostatic Estimator' }).click();
+  const panel = page.locator('.panel');
+  await expect(panel).toContainText('12,257,677.50 ISK');
+  await expect(panel).toContainText('-59,230,000.00 ISK');
+  await expect(panel).toContainText('1 at 3,483,000.00 ISK');
+  await expect(panel.locator('.hubs li')).toHaveCount(5);
+  await expect(panel).not.toContainText('Loading');
+  await expect(panel).not.toContainText("couldn't be loaded");
+  await expectNoSidewaysScroll(page);
+
+  await page.getByLabel('Budget, ISK').fill('200M');
+  await expect(status(page)).not.toContainText('144M ISK');
+  await expect(profitOf(page)).not.toHaveText('144M ISK');
+  await expect(itemNames(page).first()).toBeVisible();
+});
+
+test('remembers the settings', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Budget, ISK').fill('500M');
+  await page.reload();
+  await expect(page.getByLabel('Budget, ISK')).toHaveValue('500M');
+});
+
+test('everything works with only the keyboard', async ({ page }) => {
+  await page.goto('/');
+  await tabTo(page, page.getByRole('button', { name: 'Plan trip' }));
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toContainText('10 items');
+
+  if (isPhone(page)) {
+    await tabTo(page, page.getByLabel('Sort by'));
+    await page.keyboard.type('Item, A');
+  } else {
+    await tabTo(page, page.getByRole('button', { name: 'Item', exact: true }));
+    await page.keyboard.press('Enter');
+  }
+  await expect(itemNames(page).first()).toHaveText('Breacher Pod Launcher Operation');
+
+  const item = page.getByRole('button', { name: 'Cryostatic Estimator' });
+  await tabTo(page, item);
+  await page.keyboard.press('Enter');
+  await expect(item).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.panel')).toContainText('12,257,677.50 ISK');
+
+  await page.reload();
+  const budget = page.getByLabel('Budget, ISK');
+  await tabTo(page, budget);
+  await page.keyboard.type('200M');
+  await expect(budget).toHaveValue('200M');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toContainText('expected profit');
+  await expect(profitOf(page)).not.toHaveText('144M ISK');
+});
+
+test('a bad value is explained, and keeps the trip from being planned', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Budget, ISK').fill('lots');
+  await page.getByRole('button', { name: 'Plan trip' }).click();
+  await expect(page.getByLabel('Budget, ISK')).toBeFocused();
+  await expect(page.getByLabel('Budget, ISK')).toHaveAccessibleDescription('Enter an amount such as 2B, 500M or 750k');
+  await expect(page.locator('.results')).toHaveCount(0);
+  await expectAccessible(page);
+});
+
+test('the start page, options, plan and an open item have no accessibility problems', async ({ page }) => {
+  await page.goto('/');
+  await expectAccessible(page);
+  await plan(page);
+  await expectAccessible(page);
+  await page.getByText('Selling and route options').click();
+  await itemNames(page).first().click();
+  await expect(page.locator('.panel')).not.toContainText('Loading');
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+});
+
+test('warns when prices are old', async ({ page }) => {
+  await page.clock.setFixedTime('2026-12-29T06:35:00Z');
+  await plan(page);
+  await expect(page.getByText('These prices are over 20 minutes old.')).toBeVisible();
+  await expectAccessible(page);
+});
+
+test('explains when nothing fits', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Budget, ISK').fill('1');
+  await page.getByRole('button', { name: 'Plan trip' }).click();
+  await expect(page.getByText('No realistic trades fit these settings.', { exact: true })).toBeVisible();
+  await expectAccessible(page);
+});
+
+test('explains when prices are missing, and recovers', async ({ page }) => {
+  await page.route('**/prices/**', (route) => route.fulfill({ status: 503 }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Plan trip' }).click();
+  await expect(page.getByRole('alert')).toContainText("Prices can't be loaded right now.");
+  await expectAccessible(page);
+
+  await page.unrouteAll();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(status(page)).toContainText('10 items');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('the other pages have no accessibility problems', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'About', exact: true }).click();
+  await expect(page).toHaveTitle(/About/);
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+
+  const missing = await page.goto('/no-such-page');
+  expect(missing?.status()).toBe(404);
+  await expectAccessible(page);
+});
