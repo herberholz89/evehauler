@@ -1,0 +1,334 @@
+import { TestBed } from '@angular/core/testing';
+import type { ComponentFixture } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
+import { FakePrices } from '../../testing/market';
+import { App } from '../app';
+import { routes } from '../app.routes';
+import { PRICE_FETCH } from '../prices/price.service';
+
+let prices: FakePrices;
+let fixture: ComponentFixture<App>;
+let page: HTMLElement;
+
+async function open(fake = new FakePrices()) {
+  prices = fake;
+  if (page) page.remove();
+  TestBed.resetTestingModule();
+  TestBed.configureTestingModule({
+    providers: [provideRouter(routes), { provide: PRICE_FETCH, useValue: prices.fetch }],
+  });
+  fixture = TestBed.createComponent(App);
+  page = fixture.nativeElement as HTMLElement;
+  document.body.append(page); // forms only submit from a page that is in the document
+  await TestBed.inject(Router).navigateByUrl('/');
+  await settle();
+}
+/** Lets downloads finish and the page catch up. */
+async function settle() {
+  for (let i = 0; i < 5; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await fixture.whenStable();
+  }
+}
+beforeEach(async () => {
+  localStorage.clear();
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T10:03:00Z') });
+  await open();
+});
+afterEach(() => vi.useRealTimers());
+
+const text = (element: Element | null | undefined) => element?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+const all = (selector: string) => [...page.querySelectorAll<HTMLElement>(selector)];
+function field(label: string): HTMLInputElement & HTMLSelectElement {
+  const found = all('label').find((element) => text(element).startsWith(label)) as HTMLLabelElement | undefined;
+  if (!found?.control) throw new Error(`No field called ${label}`);
+  return found.control as HTMLInputElement & HTMLSelectElement;
+}
+async function enter(label: string, value: string) {
+  const input = field(label);
+  input.value = value;
+  input.dispatchEvent(new Event(input.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+  await settle();
+}
+async function click(name: string) {
+  const button = all('button').find((element) => text(element).startsWith(name));
+  if (!button) throw new Error(`No button called ${name}`);
+  button.click();
+  await settle();
+}
+const plan = () => click('Plan trip');
+const errorFor = (label: string) => {
+  const id = field(label).getAttribute('aria-describedby')?.split(' ') ?? [];
+  return id.map((one) => text(page.querySelector(`#${one}`))).join(' ');
+};
+const items = () => all('.load tbody .item-name').map(text);
+const cells = (column: string) => all(`.load tbody [data-label="${column}"]`).map(text);
+const total = (name: string) =>
+  text(
+    all('.totals div')
+      .find((div) => text(div).startsWith(name))
+      ?.querySelector('dd'),
+  );
+
+test('nothing is downloaded until a trip is asked for', async () => {
+  expect(prices.requests).toEqual([]);
+  await plan();
+  expect(items()).toEqual(['Widget', 'Gadget', 'Sprocket']);
+});
+
+test('totals match the table', async () => {
+  await plan();
+  // 60 of each, which is a fifth of three days of sales. Each sells at 200, less 10.5%.
+  expect(cells('Quantity')).toEqual(['60', '60', '60']);
+  expect(cells('Profit')).toEqual(['4.74k ISK', '1.74k ISK', '1.14k ISK']);
+  expect(total('Expected profit')).toBe('7.62k ISK');
+  expect(total('Cost')).toBe('24.6k ISK');
+  expect(total('Space used')).toContain('480 of 60,000 m³');
+  expect(total('Route')).toContain('15 jumps');
+  expect(total('Route')).toContain('high-sec');
+});
+
+describe('fields', () => {
+  test('a changed field updates the plan straight away', async () => {
+    await plan();
+    await enter('Cargo space', '120');
+    expect(total('Space used')).toContain('of 120 m³');
+    await enter('To', 'hek');
+    expect(text(page.querySelector('.results h2'))).toContain('Jita to Hek');
+  });
+  test.each([
+    ['Budget', 'abc', 'Enter an amount such as 2B, 500M or 750k'],
+    ['Budget', '', 'Enter an amount such as 2B, 500M or 750k'],
+    ['Cargo space', '-5', 'Enter a number above 0'],
+    ['Most items', '2.5', 'Enter a whole number from 1 to 50'],
+    ['Smallest return', '-1', 'Enter a percentage from 0 to 1,000'],
+    ['Faction standing', '11', 'Enter a number from -10 to 10'],
+  ])('%s of "%s" is explained beside the field and keeps the last good plan', async (label, value, message) => {
+    await plan();
+    const before = cells('Profit');
+    await enter(label, value);
+    expect(errorFor(label)).toContain(message);
+    expect(field(label).getAttribute('aria-invalid')).toBe('true');
+    expect(cells('Profit')).toEqual(before);
+    await enter(label, label === 'Budget' ? '1B' : '5');
+    expect(errorFor(label)).not.toContain(message);
+    expect(field(label).getAttribute('aria-invalid')).not.toBe('true');
+  });
+  test('planning with a bad amount goes to that field instead', async () => {
+    await enter('Budget', 'abc');
+    await plan();
+    expect(prices.requests).toEqual([]);
+    expect(document.activeElement).toBe(field('Budget'));
+  });
+  test('planning with a bad amount among the closed options opens them', async () => {
+    await enter('Most items', '0');
+    await plan();
+    expect(page.querySelector('details')!.open).toBe(true);
+    expect(document.activeElement).toBe(field('Most items'));
+  });
+  test('the same hub twice asks for two different hubs', async () => {
+    await plan();
+    await enter('To', 'jita');
+    expect(errorFor('To')).toContain('Choose two different hubs');
+    expect(items()).toHaveLength(3);
+    await enter('From', 'amarr');
+    expect(errorFor('To')).not.toContain('Choose two different hubs');
+    expect(text(page.querySelector('.results h2'))).toContain('Amarr to Jita');
+  });
+  test('better skills raise the profit', async () => {
+    await plan();
+    await enter('Accounting', '5');
+    // Sales tax falls from 7.5% to 3.375%.
+    expect(total('Expected profit')).toBe('9.11k ISK');
+  });
+  test('standings belong to the hub where goods are sold', async () => {
+    await enter('Faction standing', '10');
+    await enter('To', 'hek');
+    expect(field('Faction standing').value).toBe('0');
+    await enter('To', 'dodixie');
+    expect(field('Faction standing').value).toBe('10');
+  });
+  test('settings and skills survive a reload', async () => {
+    await enter('Budget', '500M');
+    await enter('Accounting', '4');
+    await enter('To', 'rens');
+    await open();
+    expect([field('Budget').value, field('Accounting').value, field('To').value]).toEqual(['500M', '4', 'rens']);
+  });
+});
+
+describe('sorting', () => {
+  beforeEach(plan);
+  const sortedBy = () => all('.load th[aria-sort]').map((th) => `${text(th)} ${th.getAttribute('aria-sort')}`);
+  test('columns sort both ways, and say so', async () => {
+    expect(sortedBy()).toEqual(['Profit descending']);
+    await click('Profit');
+    expect(items()).toEqual(['Sprocket', 'Gadget', 'Widget']);
+    expect(sortedBy()).toEqual(['Profit ascending']);
+    await click('Item');
+    expect(items()).toEqual(['Gadget', 'Sprocket', 'Widget']);
+    await click('Item');
+    expect(items()).toEqual(['Widget', 'Sprocket', 'Gadget']);
+    await click('Stock there');
+    expect(items()[0]).toBe('Sprocket');
+  });
+  test('phones, which have no column headings, get a list to sort by', async () => {
+    await enter('Sort by', 'name-up');
+    expect(items()).toEqual(['Gadget', 'Sprocket', 'Widget']);
+    expect(sortedBy()).toEqual(['Item ascending']);
+  });
+});
+
+describe('opening an item', () => {
+  beforeEach(async () => {
+    await plan();
+    prices.requests = [];
+  });
+  const amounts = () =>
+    Object.fromEntries(
+      all('.panel .breakdown div').map((row) => [
+        text(row.querySelector('dt')),
+        Number(text(row.querySelector('dd')).replace(/[^\d.-]/g, '')),
+      ]),
+    );
+  test('the profit is worked out line by line, and adds up', async () => {
+    await click('Widget');
+    const { Sale, Purchase, 'Sales tax': tax, 'Broker fee': fee, Profit } = amounts();
+    expect([Sale, Purchase, tax, fee, Profit]).toEqual([12_000, -6_000, -900, -360, 4_740]);
+    expect(Sale! + Purchase! + tax! + fee!).toBeCloseTo(Profit!);
+  });
+  test('stock at all five hubs is shown, with where to buy and sell in words', async () => {
+    await click('Widget');
+    const hubs = all('.panel .hubs li').map(text);
+    expect(hubs).toHaveLength(5);
+    expect(hubs[0]).toMatch(/^Jita.*0\.5 days.*Buy here/);
+    expect(hubs[2]).toMatch(/^Dodixie.*0\.5 days.*Sell here/);
+    expect(hubs[1]).toMatch(/^Amarr 0\.5 days$/);
+  });
+  test('the other three hubs load only when an item is first opened', async () => {
+    expect(prices.requests).toEqual([]);
+    await click('Widget');
+    expect(prices.requests.filter((key) => key.startsWith('hubs/')).sort()).toEqual(
+      ['amarr', 'hek', 'rens'].map((hub) => prices.index.hubs[hub as 'amarr']!.file),
+    );
+    prices.requests = [];
+    await click('Gadget');
+    expect(prices.requests).toEqual([]);
+  });
+  test('a hub whose prices cannot be loaded says so, and the rest still show', async () => {
+    prices.down = true;
+    await click('Widget');
+    const hubs = all('.panel .hubs li').map(text);
+    expect(hubs[1]).toContain("couldn't be loaded");
+    expect(hubs[0]).toContain('0.5 days');
+    expect(amounts()).toHaveProperty('Profit');
+  });
+  test('the button says whether the item is open', async () => {
+    const button = () => all('.item-name').find((element) => text(element) === 'Widget')!;
+    expect(button().getAttribute('aria-expanded')).toBe('false');
+    await click('Widget');
+    expect(button().getAttribute('aria-expanded')).toBe('true');
+    expect(page.querySelector(`#${button().getAttribute('aria-controls')}`)).toBeTruthy();
+    await click('Widget');
+    expect(all('.panel')).toEqual([]);
+  });
+});
+
+test('hidden trades show a count for each reason in plain words', async () => {
+  await plan();
+  expect(text(page.querySelector('.hidden-trades'))).toContain('1 hidden');
+  expect(all('.hidden-trades li').map(text)).toEqual(['1 rarely sells']);
+});
+
+test('with no realistic trades the page says so', async () => {
+  await enter('Budget', '1');
+  await plan();
+  expect(text(page.querySelector('.results'))).toContain('No realistic trades fit these settings');
+  expect(all('.load')).toEqual([]);
+});
+
+describe('age of the prices', () => {
+  const header = () => text(page.querySelector('header .age'));
+  test('the header shows the older of the two hubs', async () => {
+    await open(new FakePrices({ dodixie: '2026-12-24T09:50:00.000Z' }));
+    expect(header()).toBe('');
+    await plan();
+    expect(header()).toBe('Prices 13 min old');
+  });
+  test.each([
+    ['2026-12-24T10:20:00Z', ''],
+    ['2026-12-24T10:21:00Z', 'These prices are over 20 minutes old'],
+    ['2026-12-24T12:00:00Z', 'These prices are over 20 minutes old'],
+    ['2026-12-24T12:01:00Z', "These prices are over 2 hours old. Don't rely on these results"],
+  ])('at %s the warning is "%s"', async (time, warning) => {
+    vi.setSystemTime(new Date(time));
+    await plan();
+    expect(text(page.querySelector('.stale'))).toContain(warning);
+    expect(!!page.querySelector('.stale')).toBe(warning !== '');
+    expect(items()).toHaveLength(3);
+  });
+});
+
+describe('when prices cannot be loaded', () => {
+  test('a message and a retry button are shown', async () => {
+    prices.down = true;
+    await plan();
+    expect(text(page.querySelector('[role=alert]'))).toContain("Prices can't be loaded");
+    prices.down = false;
+    await click('Try again');
+    expect(page.querySelector('[role=alert]')).toBeNull();
+    expect(items()).toHaveLength(3);
+  });
+  test('the previous results stay, still named for their own route', async () => {
+    await plan();
+    prices.down = true;
+    await enter('To', 'hek');
+    expect(page.querySelector('[role=alert]')).toBeTruthy();
+    expect(items()).toHaveLength(3);
+    expect(text(page.querySelector('.results h2'))).toContain('Jita to Dodixie');
+  });
+  test('a newer site version asks for a reload', async () => {
+    prices.files.set('static.json', { formatVersion: 2 });
+    await plan();
+    expect(text(page.querySelector('[role=alert]'))).toContain('Reload the page');
+  });
+});
+
+test('a slow answer for an old route never replaces the newer one', async () => {
+  await plan();
+  const inner = prices.fetch;
+  let release = () => {};
+  const slowHek = prices.index.hubs.hek!.file;
+  const service = TestBed.inject(PRICE_FETCH);
+  expect(service).toBe(inner);
+  const original = prices.files.get(slowHek);
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  vi.spyOn(Response.prototype, 'json').mockImplementation(async function (this: Response) {
+    const value: unknown = JSON.parse(await this.text());
+    if (JSON.stringify(value) === JSON.stringify(original)) await gate;
+    return value;
+  });
+  await enter('To', 'hek');
+  await enter('To', 'rens');
+  release();
+  await settle();
+  expect(text(page.querySelector('.results h2'))).toContain('Jita to Rens');
+  vi.restoreAllMocks();
+});
+
+test('the About page names the sources and says the site is unofficial', async () => {
+  await TestBed.inject(Router).navigateByUrl('/about');
+  await settle();
+  const about = text(page);
+  expect(about).toContain('unofficial');
+  expect(about).toContain('EVE Ref');
+  expect(about).toContain('ESI');
+  expect(about).toContain('trademark');
+});
+
+test('a screen reader hears one item as one item', async () => {
+  await enter('Most items', '1');
+  await plan();
+  expect(items()).toHaveLength(1);
+  expect(text(page.querySelector('[role="status"]'))).toContain(': 1 item, ');
+});
