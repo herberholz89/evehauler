@@ -7,6 +7,7 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.strict,
   { languageOptions: { globals: { ...globals.node } } },
+  { files: ['**/test/**', '**/*.spec.ts'], rules: { '@typescript-eslint/no-non-null-assertion': 'off' } },
   {
     // The trading library stays pure: no network, files, clock or screen.
     files: ['packages/trading/src/**/*.ts'],
