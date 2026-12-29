@@ -5,14 +5,14 @@ import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
 import { loadSales } from '../src/sales.ts';
 
-const HEADER = 'average,date,highest,lowest,order_count,volume,http_last_modified,region_id,type_id\n';
+const HEADER = 'average,date,highest,lowest,order_count,volume,http_last_modified,region_id,type_id\r\n';
 const JITA_REGION = 10000002;
 const dayBefore = (date: string, days: number) =>
   new Date(Date.parse(date) - days * 86_400_000).toISOString().slice(0, 10);
 
-/** Item 34 sells 60 a day from sell orders. The rest of the rows only make the file look full. */
+/** EVE Ref ends its lines the Windows way. Item 34 sells 60 a day from sell orders. The rest of the rows only make the file look full. */
 function csv(date: string, rows = 20): string {
-  const row = (region: number, item: number) => `15.0,${date},20.0,10.0,5,120,${date}T11:00:00Z,${region},${item}\n`;
+  const row = (region: number, item: number) => `15.0,${date},20.0,10.0,5,120,${date}T11:00:00Z,${region},${item}\r\n`;
   return HEADER + row(JITA_REGION, 34) + Array.from({ length: rows - 1 }, (_, i) => row(10000099, i)).join('');
 }
 
@@ -93,4 +93,27 @@ test('a damaged download counts as missing and is asked for again next time', as
     url.includes('2026-12-10') ? Promise.resolve(new Response('not bzip2')) : fetch(url);
   expect((await loadSales(dataDir, '2026-12-24', damaged)).get(JITA_REGION)!.get(34)!.daysSold30).toBe(29);
   expect((await jitaTritanium())!.daysSold30).toBe(30);
+});
+
+test('days that fail for an unexpected reason are reported, but missing ones are not', async () => {
+  const warnings: string[] = [];
+  const changed = (url: string) =>
+    url.includes('2026-12-10')
+      ? Promise.resolve(new Response(new Uint8Array(execFileSync('bzip2', ['-c'], { input: 'new,columns\n1,2\n' }))))
+      : fetch(url);
+  await loadSales(dataDir, '2026-12-24', changed, (message) => warnings.push(message));
+  expect(warnings).toEqual(['Sales history for 2026-12-10: there is no date column']);
+});
+
+test('days are downloaded a few at a time', async () => {
+  let open = 0;
+  let most = 0;
+  const counted = async (url: string) => {
+    most = Math.max(most, ++open);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    open -= 1;
+    return fetch(url);
+  };
+  await loadSales(dataDir, '2026-12-24', counted);
+  expect(most).toBe(4);
 });

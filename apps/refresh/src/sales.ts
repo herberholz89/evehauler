@@ -7,7 +7,8 @@ import { promisify } from 'node:util';
 import { HUB_IDS, HUBS, median, summarizeSales } from '@evehauler/trading';
 import type { DailySale, SalesSummary } from '@evehauler/trading';
 import type { Fetch } from './esi.ts';
-import { writeWhole } from './file.ts';
+import { messageOf, writeWhole } from './file.ts';
+import type { Warn } from './file.ts';
 
 /** Summaries by region, then item. */
 export type Sales = Map<number, Map<number, SalesSummary>>;
@@ -21,6 +22,7 @@ const UNSETTLED_DAYS = 2;
 const OLDEST_END_DAYS = 10;
 /** The newest file can hold only a handful of rows. */
 const FULL_SHARE = 0.1;
+const DOWNLOADS_AT_ONCE = 4;
 const DAY_MS = 86_400_000;
 const REGIONS = new Set(HUB_IDS.map((id) => HUBS[id].regionId));
 
@@ -30,19 +32,26 @@ interface Day {
 }
 
 /** `today` is a UTC date such as 2026-12-24. */
-export async function loadSales(dataDir: string, today: string, fetch: Fetch): Promise<Sales> {
+export async function loadSales(dataDir: string, today: string, fetch: Fetch, warn: Warn = () => {}): Promise<Sales> {
   const folder = join(dataDir, 'sales');
   await mkdir(folder, { recursive: true });
   const summaryPath = join(folder, 'summary.json');
 
   const days = new Map<string, Day>();
-  const load = async (age: number): Promise<void> => {
-    const date = dateBefore(today, age);
-    if (days.has(date)) return;
-    const day = await loadDay(folder, date, age <= UNSETTLED_DAYS, fetch);
-    if (day) days.set(date, day);
+  const tried = new Set<number>();
+  const load = async (ages: number[]): Promise<void> => {
+    const waiting = ages.filter((age) => !tried.has(age));
+    const worker = async (): Promise<void> => {
+      for (let age = waiting.shift(); age !== undefined; age = waiting.shift()) {
+        tried.add(age);
+        const date = dateBefore(today, age);
+        const day = await loadDay(folder, date, age <= UNSETTLED_DAYS, fetch, warn);
+        if (day) days.set(date, day);
+      }
+    };
+    await Promise.all(Array.from({ length: DOWNLOADS_AT_ONCE }, worker));
   };
-  for (let age = 0; age < WINDOW_DAYS; age++) await load(age);
+  await load(Array.from({ length: WINDOW_DAYS }, (_, age) => age));
 
   const usualRows = median([...days.values()].map((day) => day.rows));
   const isFull = (age: number) => (days.get(dateBefore(today, age))?.rows ?? 0) >= FULL_SHARE * usualRows;
@@ -51,7 +60,7 @@ export async function loadSales(dataDir: string, today: string, fetch: Fetch): P
   if (end > OLDEST_END_DAYS) return previous(summaryPath, `no full day in the last ${OLDEST_END_DAYS}`);
 
   const ages = Array.from({ length: WINDOW_DAYS }, (_, i) => end + WINDOW_DAYS - 1 - i);
-  for (const age of ages) await load(age);
+  await load(ages);
   const present = ages.filter(isFull).map((age) => dateBefore(today, age));
   const missing = WINDOW_DAYS - present.length;
   if (missing > MOST_MISSING_DAYS) return previous(summaryPath, `${missing} of ${WINDOW_DAYS} days are missing`);
@@ -96,7 +105,13 @@ async function previous(path: string, problem: string): Promise<Sales> {
   return new Map(saved.map(([region, items]) => [region, new Map(items)]));
 }
 
-async function loadDay(folder: string, date: string, unsettled: boolean, fetch: Fetch): Promise<Day | null> {
+async function loadDay(
+  folder: string,
+  date: string,
+  unsettled: boolean,
+  fetch: Fetch,
+  warn: Warn,
+): Promise<Day | null> {
   const path = join(folder, `${date}.csv.bz2`);
   const saved = async () => readDay(path).catch(() => null);
   if (!unsettled) {
@@ -107,6 +122,7 @@ async function loadDay(folder: string, date: string, unsettled: boolean, fetch: 
     const response = await fetch(`${SOURCE}/${date.slice(0, 4)}/market-history-${date}.csv.bz2`);
     if (!response.ok) {
       await response.body?.cancel();
+      if (response.status !== 404) throw new Error(`EVE Ref answered ${response.status}`);
       return await saved();
     }
     const download = `${path}.new`;
@@ -115,7 +131,8 @@ async function loadDay(folder: string, date: string, unsettled: boolean, fetch: 
     await writeWhole(path, await readFile(download));
     await rm(download);
     return day;
-  } catch {
+  } catch (error) {
+    warn(`Sales history for ${date}: ${messageOf(error)}`);
     await rm(`${path}.new`, { force: true });
     return saved();
   }
@@ -123,11 +140,11 @@ async function loadDay(folder: string, date: string, unsettled: boolean, fetch: 
 
 async function readDay(path: string): Promise<Day> {
   const { stdout } = await promisify(execFile)('bzip2', ['-dc', path], { maxBuffer: 256 * 1024 * 1024 });
-  const lines = stdout.trimEnd().split('\n');
+  const lines = stdout.trimEnd().split(/\r?\n/);
   const columns = (lines[0] ?? '').split(',');
   const at = (name: string) => {
     const index = columns.indexOf(name);
-    if (index === -1) throw new Error(`Sales history has no ${name} column`);
+    if (index === -1) throw new Error(`there is no ${name} column`);
     return index;
   };
   const [date, average, highest, lowest] = [at('date'), at('average'), at('highest'), at('lowest')];

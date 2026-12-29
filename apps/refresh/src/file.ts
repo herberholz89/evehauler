@@ -5,3 +5,10 @@ export async function writeWhole(path: string, content: string | Uint8Array): Pr
   await writeFile(`${path}.partial`, content);
   await rename(`${path}.partial`, path);
 }
+
+/** Reports a problem that was worked around. */
+export type Warn = (message: string) => void;
+
+export function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

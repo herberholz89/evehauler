@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@evehauler/trading": "*"
+    "@evehauler/trading": "*",
+    "aws4fetch": "^1.0.20"
   }
 }

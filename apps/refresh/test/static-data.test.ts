@@ -137,6 +137,8 @@ describe('loading', () => {
     sde.down = false;
     const { file } = await loadStaticData(dataDir, fetch);
     sde.down = true;
-    expect((await loadStaticData(dataDir, fetch)).file).toEqual(file);
+    const warnings: string[] = [];
+    expect((await loadStaticData(dataDir, fetch, (message) => warnings.push(message))).file).toEqual(file);
+    expect(warnings).toEqual(['Game data was not updated: Game data _sde answered 503']);
   });
 });

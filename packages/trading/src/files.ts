@@ -65,6 +65,13 @@ export interface StaticFile {
   routes: Record<RouteKey, { highSec: RouteInfo; shortest: RouteInfo }>;
 }
 
+/** How long browsers may keep a published file. Hub files are never changed once written. */
+export function priceFileCaching(key: string): string {
+  if (key === 'index.json') return 'public, max-age=30';
+  if (key === 'static.json') return 'public, max-age=3600';
+  return 'public, max-age=31536000, immutable';
+}
+
 export class FileFormatError extends Error {
   override name = 'FileFormatError';
   /** True when the file is from another version of the site, so reloading the page should help. */

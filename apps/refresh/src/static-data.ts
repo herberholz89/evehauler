@@ -8,7 +8,8 @@ import type { ReadableStream } from 'node:stream/web';
 import { HUB_IDS, HUBS } from '@evehauler/trading';
 import type { ItemInfo, RouteInfo, RouteKey, StaticFile } from '@evehauler/trading';
 import type { Fetch } from './esi.ts';
-import { writeWhole } from './file.ts';
+import { messageOf, writeWhole } from './file.ts';
+import type { Warn } from './file.ts';
 
 const SOURCE = 'https://sde.evetech.net/tranquility/latest';
 /** Raise this when the saved form changes, so that old copies are rebuilt. */
@@ -61,7 +62,7 @@ export function buildStaticData({ types, blueprints, systems, stargates }: Stati
 }
 
 /** Uses the saved copy unless the game's build number has changed. */
-export async function loadStaticData(dataDir: string, fetch: Fetch): Promise<StaticData> {
+export async function loadStaticData(dataDir: string, fetch: Fetch, warn: Warn = () => {}): Promise<StaticData> {
   const path = join(dataDir, 'game-data.json');
   const saved = await readSaved(path);
   let current: Saved;
@@ -71,6 +72,7 @@ export async function loadStaticData(dataDir: string, fetch: Fetch): Promise<Sta
     current = saved?.build === info.buildNumber ? saved : await download(fetch, info.buildNumber);
   } catch (error) {
     if (!saved) throw error;
+    warn(`Game data was not updated: ${messageOf(error)}`);
     current = saved;
   }
   if (current !== saved) {
