@@ -16,7 +16,7 @@ const REASONS: [HiddenReason, string][] = [
   ['high-price-only', "only profitable at today's unusually high price"],
   ['unclear-price', 'no reliable sale price'],
   ['too-slow', 'would take more than 5 days to sell'],
-  ['low-return', 'return is below your minimum'],
+  ['low-return', 'profit is below your minimum'],
 ];
 
 @Component({

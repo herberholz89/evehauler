@@ -96,7 +96,7 @@ const PROBLEMS: Record<TextField, string> = {
               </select>
             </div>
             <div class="field">
-              <label for="max-items">Most items</label>
+              <label for="max-items">Shopping list length</label>
               <input
                 id="max-items"
                 inputmode="numeric"
@@ -111,7 +111,7 @@ const PROBLEMS: Record<TextField, string> = {
               }
             </div>
             <div class="field">
-              <label for="min-return">Smallest return on cost, %</label>
+              <label for="min-return">Minimum profit, % of cost</label>
               <input
                 id="min-return"
                 inputmode="decimal"
