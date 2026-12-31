@@ -46,6 +46,12 @@ test('sell orders count only at the hub station', () => {
   expect(summarize(orders).items['34']!.sell).toEqual([[100, 5]]);
 });
 
+test('orders with nothing left are ignored', () => {
+  const file = summarize([sell(90, 0), sell(100, 5), buy(95, 0), buy(80, 5)]);
+  expect(file.items['34']).toMatchObject({ sell: [[100, 5]], buy: [[80, 5, 1]], nearStock: 5, updated3h: 1 });
+  expect(() => parseHubFile(file)).not.toThrow();
+});
+
 test('orders at the same price are merged and prices are sorted', () => {
   const { sell: sells, buy: buys } = summarize([
     sell(101, 1),

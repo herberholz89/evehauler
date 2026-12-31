@@ -1,6 +1,6 @@
 /** One refresh of every hub. Section 6.3 of the design. */
 
-import { HUB_IDS, HUBS } from '@evehauler/trading';
+import { HUB_IDS, HUBS, parseHubFile } from '@evehauler/trading';
 import type { HubId } from '@evehauler/trading';
 import { checkSnapshot } from './check.ts';
 import type { DailyData } from './daily.ts';
@@ -102,6 +102,7 @@ async function refreshHub(hub: HubId, data: DailyData, deps: CycleDeps): Promise
     distance: data.distance,
     now: snapshot.lastModified,
   });
+  parseHubFile(file); // the site refuses a whole file for one bad value, so keep the last good one instead
   await publishStatic(store, data.file);
   await publishHub(store, file, now());
   state.counts[hub] = [...counts, { at: now().getTime(), count: snapshot.orders.length }];
