@@ -32,6 +32,7 @@ export function summarizeHub(input: {
   const { hub, snapshot, sales, include, buyOrders, distance, now } = input;
   const orders = new Map<number, HubOrders>();
   for (const order of snapshot.orders) {
+    if (order.volume_remain <= 0) continue; // ESI can still list an order that has just sold out
     if (!include.has(order.type_id) || (order.is_buy_order && !buyOrders)) continue;
     const counts = order.is_buy_order ? reachesHub(order, hub, distance) : order.location_id === HUBS[hub].stationId;
     if (!counts) continue;

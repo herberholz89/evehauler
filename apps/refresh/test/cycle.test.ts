@@ -136,6 +136,16 @@ describe('when something fails', () => {
     expect(index().hubs.jita).toEqual(before);
     expect(esi.requests.filter(({ url }) => url.pathname.includes(String(regionOf('jita'))))).toHaveLength(1);
   });
+  test('prices the site would refuse are not published', async () => {
+    keepRefreshing();
+    await runCycle(deps);
+    const before = index().hubs.jita;
+    esi.pages[regionOf('jita')] = [[order(1, { price: 0 })]];
+    const { hubs } = await runCycle(deps);
+    expect(hubs.jita).toEqual({ result: 'failed', reason: 'Bad prices for item 34' });
+    expect(hubs.amarr).toMatchObject({ result: 'published' });
+    expect(index().hubs.jita).toEqual(before);
+  });
   test('an interrupted upload leaves the last good prices in place', async () => {
     keepRefreshing();
     await runCycle(deps);

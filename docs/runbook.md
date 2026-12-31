@@ -6,8 +6,10 @@ How to set EVE Hauler up, keep it running and fix it.
 | ------------- | -------------------------------- | ----------------------------------- |
 | Site, Worker  | Cloudflare Workers               | the **Deploy** workflow on GitHub   |
 | Price files   | Cloudflare R2, `evehauler-prices` | the refresh job                    |
-| Refresh job   | Oracle server, in Docker         | commands on the server              |
+| Refresh job   | a Raspberry Pi 3, in Docker      | commands on the server              |
 | Alerts        | a private Discord channel        | the Worker, every 5 minutes         |
+
+"The server" below means whichever machine runs the refresh job.
 
 Keys live in three places only: `/etc/evehauler/refresh.env` on the server, the `production` environment's secrets on GitHub, and the Worker's secrets on Cloudflare. Never put one in the repository, a message or a screenshot.
 
@@ -64,9 +66,35 @@ Without this secret, the check fails with an error in the Worker's logs and no a
 
 ### 4. Server
 
-Oracle may stop a free server that it thinks is idle. For Ampere (A1) servers that means processor, network **and** memory use all staying under 20% for 7 days. The job uses about 400 to 550 MB at its peak, so choose **1 processor and 2 GB of memory**, not the full free 12 GB. Check the memory graph after a week, and check [Oracle's rules](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) again if you get a warning email.
+The refresh job only makes outgoing connections, so the server needs no public address or open ports. It needs a 64-bit processor, 1 GB of memory and a connection that is always on. Visitors never reach it: if it stops, the site stays up with old prices, and Discord says so.
 
-1. Create the server with Ubuntu and your SSH public key. Allow only SSH (port 22) in, from your own address if it doesn't change.
+1. Prepare the machine, using **one** of these.
+
+   **Raspberry Pi 3 at home.** A Pi 2 won't do, because most have a 32-bit processor and Node 26 has no container for those. Use a power supply made for the Pi, and a network cable if you can.
+
+   In Raspberry Pi Imager, choose **Raspberry Pi OS Lite (64-bit)**. In its settings, set the hostname to `evehauler-pi`, choose a username, and turn on SSH with your public key only. Writing the card erases it. Start the Pi, wait a few minutes, and connect from the same network:
+
+   ```bash
+   ssh -i ~/.ssh/evehauler_server <username>@evehauler-pi.local
+   ```
+
+   `uname -m` should answer `aarch64`. If it says `armv7l`, the card has the 32-bit system.
+
+   Raspberry Pi OS may ignore Docker's memory limits until this setting is on. The file must stay a single line.
+
+   ```bash
+   sudo cp /boot/firmware/cmdline.txt /boot/firmware/cmdline.txt.bak
+   grep -q cgroup_enable=memory /boot/firmware/cmdline.txt || sudo sed -i '1 s/$/ cgroup_enable=memory cgroup_memory=1/' /boot/firmware/cmdline.txt
+   cat /boot/firmware/cmdline.txt
+   sudo reboot
+   ```
+
+   If the Pi doesn't start afterwards, put the card in another computer and replace `cmdline.txt` with `cmdline.txt.bak`.
+
+   **Oracle's free server.** Choose Ubuntu 24.04 and the A1.Flex shape with **1 processor and 2 GB of memory**, not the full free 12 GB. Oracle may stop a free A1 server that it thinks is idle, which means processor, network **and** memory use all staying under 20% for 7 days. Check the memory graph after a week, and [Oracle's rules](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) again if you get a warning email. Give it your SSH public key and a public address so that you can sign in, and allow only SSH (port 22) in. Free servers are often out of capacity.
+
+   **Any other Linux machine or virtual machine**, such as one on Proxmox. Use Ubuntu Server 24.04 with 1 processor, 2 GB of memory and a 20 GB disk.
+
 2. Sign in, install updates and Docker, and turn off passwords for SSH.
 
    ```bash
@@ -78,6 +106,12 @@ Oracle may stop a free server that it thinks is idle. For Ampere (A1) servers th
    ```
 
    Open a second connection before you close the first, to be sure you can still get in.
+
+   Then check that memory limits work. This should print nothing. If it prints `No memory limit support`, look at the Raspberry Pi setting in step 1 again.
+
+   ```bash
+   sudo docker info 2>&1 | grep -i 'no memory limit'
+   ```
 
 3. Create the settings file, readable only by the administrator.
 
@@ -118,12 +152,16 @@ sudo docker run -d --name evehauler-refresh \
   --env-file /etc/evehauler/refresh.env \
   -v evehauler-data:/data \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --memory 1g --pids-limit 200 \
+  --memory 650m --pids-limit 200 \
   --log-opt max-size=10m --log-opt max-file=5 \
   evehauler-refresh
 ```
 
-The first refresh takes a few minutes, because it downloads 30 days of sales. After that a round takes under a minute, then waits until ESI has newer orders. `docker ps` should still show the job running after a restart of the server.
+The first refresh takes a few minutes, because it downloads 30 days of sales. On a Raspberry Pi 3, expect that and the build to take longer, perhaps 10 minutes or more each. After that, a round ends when ESI's newest orders are published, about every 5 minutes.
+
+The job used up to 442 MB in a test with the 650 MB limit. If the job keeps restarting, run `sudo journalctl -k | grep -i 'out of memory'`. Any lines about `node` mean it ran out: raise the limit a little if the machine has memory to spare, or move the job.
+
+`docker ps` should still show the job running after a restart of the server.
 
 ### 6. Deploy the site
 
@@ -174,8 +212,9 @@ The Worker's logs are on Cloudflare, under **Workers → evehauler → Logs**.
 **"Prices are late: Jita (23 min old)."** That hub's prices are over 20 minutes old. Visitors see a warning. You are told once, not every 5 minutes.
 
 1. Is it around 11:00 EVE time (UTC)? ESI goes down with the daily maintenance. Wait 30 minutes.
-2. `sudo docker ps -a` on the server. If the job isn't running, read its logs, then `sudo docker start evehauler-refresh`.
-3. If it is running, look at the `reason` in the logs:
+2. Can you connect to the server? If not, check its power and network. A Raspberry Pi that won't start again may need a new card.
+3. `sudo docker ps -a` on the server. If the job isn't running, read its logs, then `sudo docker start evehauler-refresh`.
+4. If it is running, look at the `reason` in the logs:
 
 | Reason mentions                 | What to do                                                                          |
 | ------------------------------- | ----------------------------------------------------------------------------------- |
@@ -223,9 +262,9 @@ Then repeat step 5 without `git pull`.
 
 ## Moving the job to another machine
 
-Any machine with Docker and 2 GB of memory will do. Nothing has to be copied except the settings file.
+Any 64-bit machine with Docker and 1 GB of memory will do. Nothing has to be copied except the settings file.
 
-1. Follow **Server** steps 2 to 4 on the new machine, with the same `refresh.env`.
+1. Follow the **Server** section on the new machine, with the same `refresh.env`.
 2. Stop the job on the old machine: `sudo docker stop evehauler-refresh`. Two at once would double the calls to ESI and could overwrite each other's index.
 3. Start it on the new one, and check that every hub says `published`.
 4. On the old machine, remove the job and its settings: `sudo docker rm evehauler-refresh && sudo rm /etc/evehauler/refresh.env`.

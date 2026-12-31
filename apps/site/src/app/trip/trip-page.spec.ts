@@ -100,8 +100,8 @@ describe('fields', () => {
     ['Budget', 'abc', 'Enter an amount such as 2B, 500M or 750k'],
     ['Budget', '', 'Enter an amount such as 2B, 500M or 750k'],
     ['Cargo space', '-5', 'Enter a number above 0'],
-    ['Most items', '2.5', 'Enter a whole number from 1 to 50'],
-    ['Smallest return', '-1', 'Enter a percentage from 0 to 1,000'],
+    ['Shopping list length', '2.5', 'Enter a whole number from 1 to 50'],
+    ['Minimum profit', '-1', 'Enter a percentage from 0 to 1,000'],
     ['Faction standing', '11', 'Enter a number from -10 to 10'],
   ])('%s of "%s" is explained beside the field and keeps the last good plan', async (label, value, message) => {
     await plan();
@@ -121,10 +121,10 @@ describe('fields', () => {
     expect(document.activeElement).toBe(field('Budget'));
   });
   test('planning with a bad amount among the closed options opens them', async () => {
-    await enter('Most items', '0');
+    await enter('Shopping list length', '0');
     await plan();
     expect(page.querySelector('details')!.open).toBe(true);
-    expect(document.activeElement).toBe(field('Most items'));
+    expect(document.activeElement).toBe(field('Shopping list length'));
   });
   test('the same hub twice asks for two different hubs', async () => {
     await plan();
@@ -327,7 +327,7 @@ test('the About page names the sources and says the site is unofficial', async (
 });
 
 test('a screen reader hears one item as one item', async () => {
-  await enter('Most items', '1');
+  await enter('Shopping list length', '1');
   await plan();
   expect(items()).toHaveLength(1);
   expect(text(page.querySelector('[role="status"]'))).toContain(': 1 item, ');
