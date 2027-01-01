@@ -1,7 +1,7 @@
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { HubFile, HubId, PriceIndex, StaticFile } from '@evehauler/trading';
+import type { BuyFile, HubFile, HubId, PriceIndex, StaticFile } from '@evehauler/trading';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { publishHub, publishStatic, publishStock } from '../src/publish.ts';
 import { FolderStore, R2Store } from '../src/store.ts';
@@ -29,6 +29,10 @@ const hubFile = (hub: HubId, minute = 0): HubFile => ({
     },
   },
 });
+const files = (hub: HubId, minute = 0): { prices: HubFile; buy: BuyFile } => {
+  const prices = hubFile(hub, minute);
+  return { prices, buy: { formatVersion: 1, hub, dataTime: prices.dataTime, items: { '34': [[95, 5, 1]] } } };
+};
 let store: MemoryStore;
 beforeEach(() => {
   store = new MemoryStore();
@@ -36,51 +40,63 @@ beforeEach(() => {
 const index = () => JSON.parse(store.files.get('index.json')!.body) as PriceIndex;
 
 describe('publishing a hub', () => {
-  test('the hub file is written before the index that names it', async () => {
-    await publishHub(store, hubFile('jita'), now);
-    expect(store.writes).toEqual(['hubs/jita/2026-12-24T10-00-00Z.json', 'index.json']);
+  test('the buy file and hub file are written before the index that names them', async () => {
+    await publishHub(store, files('jita'), now);
+    const buyFile = 'hubs/jita/2026-12-24T10-00-00Z-buy.json';
+    const file = 'hubs/jita/2026-12-24T10-00-00Z.json';
+    expect(store.writes).toEqual([buyFile, file, 'index.json']);
     expect(index()).toEqual({
       formatVersion: 1,
       hubs: {
-        jita: { file: store.writes[0], dataTime: '2026-12-24T10:00:00.000Z', publishedAt: '2026-12-24T10:00:00.000Z' },
+        jita: { file, buyFile, dataTime: '2026-12-24T10:00:00.000Z', publishedAt: '2026-12-24T10:00:00.000Z' },
       },
     });
+    expect(JSON.parse(store.files.get(buyFile)!.body)).toEqual(files('jita').buy);
+    expect(JSON.parse(store.files.get(file)!.body)).toEqual(files('jita').prices);
   });
   test('files are cached for as long as they stay true', async () => {
-    await publishHub(store, hubFile('jita'), now);
+    await publishHub(store, files('jita'), now);
     expect(store.files.get('index.json')!.cacheControl).toBe('public, max-age=30');
-    expect(store.files.get(store.writes[0]!)!.cacheControl).toBe('public, max-age=31536000, immutable');
+    for (const key of store.writes.slice(0, 2)) {
+      expect(store.files.get(key)!.cacheControl).toBe('public, max-age=31536000, immutable');
+    }
   });
-  test('if the hub file fails, the index is unchanged', async () => {
-    await publishHub(store, hubFile('jita'), now);
+  test.each([
+    ['buy', /-buy\.json$/],
+    ['hub', /Z\.json$/],
+  ])('if the %s file fails, the index is unchanged', async (_name, failOn) => {
+    await publishHub(store, files('jita'), now);
     const before = store.files.get('index.json')!.body;
-    store.failOn = /^hubs/;
-    await expect(publishHub(store, hubFile('jita', 5), now)).rejects.toThrow();
+    store.failOn = failOn;
+    await expect(publishHub(store, files('jita', 5), now)).rejects.toThrow();
     expect(store.files.get('index.json')!.body).toBe(before);
   });
   test("other hubs' entries are kept", async () => {
-    await publishHub(store, hubFile('jita'), now);
-    await publishHub(store, hubFile('hek', 1), now);
+    await publishHub(store, files('jita'), now);
+    await publishHub(store, files('hek', 1), now);
     expect(Object.keys(index().hubs)).toEqual(['jita', 'hek']);
   });
-  test('the newest 12 versions remain', async () => {
-    await publishHub(store, hubFile('hek'), now);
-    for (let i = 0; i < 14; i++) await publishHub(store, hubFile('jita', i * 5), now);
+  test('the newest 12 versions remain, each with its buy file', async () => {
+    await publishHub(store, files('hek'), now);
+    for (let i = 0; i < 13; i++) await publishHub(store, files('jita', i * 5), now);
     const kept = [...store.files.keys()].filter((key) => key.startsWith('hubs/jita/')).sort();
-    expect(kept).toHaveLength(12);
-    expect(kept[0]).toBe('hubs/jita/2026-12-24T10-10-00Z.json');
-    expect(kept.at(-1)).toBe(index().hubs.jita!.file);
-    expect([...store.files.keys()].filter((key) => key.startsWith('hubs/hek/'))).toHaveLength(1);
+    const buyFiles = kept.filter((key) => key.endsWith('-buy.json'));
+    const hubFiles = kept.filter((key) => !key.endsWith('-buy.json'));
+    expect(hubFiles).toHaveLength(12);
+    expect(buyFiles).toEqual(hubFiles.map((key) => key.replace('.json', '-buy.json')));
+    expect(hubFiles[0]).toBe('hubs/jita/2026-12-24T10-05-00Z.json');
+    expect(hubFiles.at(-1)).toBe(index().hubs.jita!.file);
+    expect([...store.files.keys()].filter((key) => key.startsWith('hubs/hek/'))).toHaveLength(2);
   });
   test('failing to clear old versions does not undo a good refresh', async () => {
-    for (let i = 0; i < 12; i++) await publishHub(store, hubFile('jita', i), now);
+    for (let i = 0; i < 12; i++) await publishHub(store, files('jita', i), now);
     store.failDeletes = true;
-    await publishHub(store, hubFile('jita', 20), now);
+    await publishHub(store, files('jita', 20), now);
     expect(index().hubs.jita!.dataTime).toBe(hubFile('jita', 20).dataTime);
   });
   test('an index that cannot be read is replaced', async () => {
     await store.put('index.json', 'damaged', { cacheControl: '' });
-    await publishHub(store, hubFile('jita'), now);
+    await publishHub(store, files('jita'), now);
     expect(Object.keys(index().hubs)).toEqual(['jita']);
   });
 });

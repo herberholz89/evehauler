@@ -1,6 +1,6 @@
 /** One refresh of every hub. Section 6.3 of the design. */
 
-import { HUB_IDS, HUBS, parseHubFile } from '@evehauler/trading';
+import { HUB_IDS, HUBS, parseBuyFile, parseHubFile } from '@evehauler/trading';
 import type { HubId } from '@evehauler/trading';
 import { checkSnapshot } from './check.ts';
 import type { DailyData } from './daily.ts';
@@ -92,21 +92,21 @@ async function refreshHub(hub: HubId, data: DailyData, deps: CycleDeps): Promise
   const checked = checkSnapshot(snapshot, recentCounts);
   if (!checked.ok) return { result: 'failed', reason: checked.reason };
 
-  const file = summarizeHub({
+  const files = summarizeHub({
     hub,
     snapshot,
     sales: data.sales.get(HUBS[hub].regionId) ?? new Map(),
     include: itemsWorthListing(data.sales),
-    // The site doesn't use buy orders until Phase 2, and they add half as much again to every download.
-    buyOrders: false,
     distance: data.distance,
     now: snapshot.lastModified,
   });
-  parseHubFile(file); // the site refuses a whole file for one bad value, so keep the last good one instead
+  // The site refuses a whole file for one bad value, so keep the last good ones instead.
+  parseHubFile(files.prices);
+  parseBuyFile(files.buy);
   await publishStatic(store, data.file);
-  await publishHub(store, file, now());
+  await publishHub(store, files, now());
   state.counts[hub] = [...counts, { at: now().getTime(), count: snapshot.orders.length }];
-  await publishStock(store, file, now());
+  await publishStock(store, files.prices, now());
   return { result: 'published', orders: snapshot.orders.length, dataTime };
 }
 
