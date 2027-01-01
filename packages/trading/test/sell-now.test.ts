@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { evaluate, planTrip, priceLine, sellable, sellToOrders } from '../src/index.ts';
 import type { BuyOrder, Candidate, SellLevel, TripSettings, Verdict } from '../src/index.ts';
 import { market } from './market.ts';
+import type { Goods } from './market.ts';
 import { dest, item, settings, source } from './samples.ts';
 
 const now: TripSettings = { ...settings, sell: 'now' };
@@ -98,6 +99,27 @@ describe('how much to sell', () => {
     ];
     expect(candidate(buy, {}, levels).limit).toBe(80);
     expect(candidate(buy, { minReturn: 0.15 }, levels).limit).toBe(30);
+  });
+  test('trimming finds the largest good quantity below an order that has to be skipped', () => {
+    // 144 takes no fewer than 100, which is too many dear units. Without it, 138 takes 59 or more.
+    const buy: BuyOrder[] = [
+      [156, 4, 1],
+      [144, 122, 100],
+      [138, 83, 59],
+    ];
+    const levels: SellLevel[] = [
+      [77, 37],
+      [98, 100],
+    ];
+    const s = { minReturn: 0.48 };
+    const { limit } = candidate(buy, s, levels);
+    const returnOf = (n: number) => {
+      const line = priceLine(candidate(buy, {}, levels), n, now);
+      return line.profit / line.cost;
+    };
+    expect(limit).toBe(69);
+    expect(returnOf(limit)).toBeGreaterThanOrEqual(0.48);
+    expect(returnOf(limit + 1)).toBeLessThan(0.48);
   });
   test('an item that rarely sells there is still a candidate', () => {
     const verdict = evaluate(item, source, { ...dest, buy: [[150, 30, 1]], daysSold14: 0 }, now);
@@ -200,6 +222,63 @@ describe('planning', () => {
       [101, 50, 1],
     ];
     expect(loaded(buy, { cargoM3: 120 })).toEqual([30]);
+  });
+  test('units stop before a loss when the hold is too small for the best orders', () => {
+    // 60 fit. The 140 order needs 50 after the first 30, and units after the 40th cost more than 112 after tax.
+    const buy: BuyOrder[] = [
+      [150, 30, 1],
+      [140, 60, 50],
+      [112, 50, 1],
+    ];
+    const trip = plan(buy, { cargoM3: 120 });
+    expect(trip.load.map((line) => line.quantity)).toEqual([40]);
+    expect(trip.profit).toBeCloseTo(1_198.5);
+  });
+  test('units stop before a loss when other items take the space', () => {
+    const fillers: Goods[] = Array.from({ length: 15 }, (_, i) => ({
+      typeId: i + 2,
+      volume: 1,
+      from: { sell: [[100, 10]] },
+      to: { buy: [[1_000, 10, 1]] },
+    }));
+    const { items, from, to } = market([
+      {
+        typeId: 1,
+        volume: 1,
+        from: {
+          sell: [
+            [100, 40],
+            [130, 1000],
+          ],
+        },
+        to: {
+          buy: [
+            [190, 30, 1],
+            [185, 200, 100],
+            [115, 90, 1],
+          ],
+        },
+      },
+      ...fillers,
+    ]);
+    const trip = planTrip(items, from, to, { ...now, cargoM3: 240, maxItems: 50 });
+    const line = trip.load.find((one) => one.item.typeId === 1);
+    expect(line?.quantity).toBe(40);
+    expect(line?.profit).toBeCloseTo(2_336.25);
+  });
+  test('an item left out is not shown with units that lose money', () => {
+    const buy: BuyOrder[] = [
+      [150, 30, 1],
+      [140, 60, 50],
+      [112, 50, 1],
+    ];
+    const { items, from, to } = market([
+      { typeId: 1, to: { buy } },
+      { typeId: 2, to: { buy: [[300, 60, 1]] } },
+    ]);
+    const trip = planTrip(items, from, to, { ...now, cargoM3: 120, maxItems: 1 });
+    expect(trip.load.map((line) => line.item.typeId)).toEqual([2]);
+    expect(trip.others.map(({ line }) => [line.item.typeId, line.quantity])).toEqual([[1, 40]]);
   });
   test('fewer are loaded when all that fit would miss the minimum return', () => {
     // Too few fit for the best order. 60 sold to the other return 9.9%, and 59 return 10.0%.

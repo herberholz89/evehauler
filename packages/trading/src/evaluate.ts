@@ -35,6 +35,8 @@ export interface Candidate {
   limit: number;
   /** Buy orders worth selling to, highest price first. Empty when listing. */
   buyers: BuyOrder[];
+  /** For each of those orders, how many listed units cost less than it pays after tax. */
+  worthSelling: number[];
   /** The planned price, or the highest buy order. */
   sellPrice: number;
   competition: Competition;
@@ -108,6 +110,7 @@ export function evaluate(
     levels: source.sell,
     limit: Math.min(salesLimit, unitsBelow(source.sell, sellPrice * kept)),
     buyers: [],
+    worthSelling: [],
     sellPrice,
     competition: competitionOf(destination.updated24h),
     stockAhead,
@@ -137,13 +140,15 @@ function evaluateNow(
     (!bringsOne || (item.volume * units <= settings.cargoM3 && purchase(levels, units).cost <= settings.budgetIsk));
   if (!buyers.some(([, , minimum]) => canBring(minimum))) return hidden('minimum-too-high');
 
-  const limit = unitsWorthSelling(buyers, levels, kept);
+  const worthSelling = buyers.map(([price]) => unitsBelow(levels, price * kept));
+  const limit = unitsSoldAtProfit(buyers, worthSelling, listed);
   if (limit === 0) return hidden('minimum-too-high');
   const candidate: Candidate = {
     item,
     levels,
     limit,
     buyers,
+    worthSelling,
     sellPrice: highest,
     competition: competitionOf(destination.updated24h),
     stockAhead: 0,
@@ -152,11 +157,12 @@ function evaluateNow(
   return withMinimumReturn(candidate, settings);
 }
 
-/** How many units the orders take before the next one would lose money. */
-function unitsWorthSelling(buyers: BuyOrder[], levels: SellLevel[], kept: number): number {
+/** How many of the units on hand the orders take before the next one would lose money. */
+function unitsSoldAtProfit(buyers: BuyOrder[], worthSelling: number[], onHand: number): number {
   let units = 0;
-  for (const [price, wanted, minimum] of buyers) {
-    const taken = Math.min(unitsBelow(levels, price * kept) - units, wanted);
+  for (const [i, [, wanted, minimum]] of buyers.entries()) {
+    if (units === onHand) break;
+    const taken = Math.min((worthSelling[i] ?? 0) - units, wanted, onHand - units);
     if (taken >= minimum) units += taken;
   }
   return units;
@@ -167,9 +173,13 @@ function withMinimumReturn(candidate: Candidate, settings: TripSettings): Verdic
   return limit === 0 ? hidden('low-return') : { kind: 'candidate', candidate: { ...candidate, limit } };
 }
 
-/** The most units up to the quantity that can really be sold. */
-export function sellable({ buyers }: Candidate, quantity: number): number {
-  return buyers.length === 0 ? quantity : sellToOrders(buyers, quantity).units;
+/**
+ * The most units up to the quantity that can really be sold without losing money on any. With fewer
+ * units than the limit, an order's minimum can be out of reach, and cheaper orders may not pay
+ * enough for the units it would have taken.
+ */
+export function sellable({ buyers, worthSelling }: Candidate, quantity: number): number {
+  return buyers.length === 0 ? quantity : unitsSoldAtProfit(buyers, worthSelling, quantity);
 }
 
 /** Buys from the cheapest orders up. `units` is less than the quantity when too few are listed. */
@@ -224,39 +234,24 @@ export function meetsReturn(line: Line, settings: TripSettings): boolean {
   return line.profit > 0 && line.profit >= settings.minReturn * line.cost;
 }
 
-/**
- * The largest quantity up to the limit that still gives the visitor's minimum return, or 0.
- *
- * It is enough to look where the return can start to rise or fall, then search between the last
- * good point and the next bad one. Where the minimums of buy orders overlap, the answer can be a
- * little small, but it always gives the minimum return.
- */
+/** The largest quantity up to the limit that still gives the visitor's minimum return, or 0. */
 export function largestGoodQuantity(candidate: Candidate, settings: TripSettings): number {
   const good = (quantity: number) =>
     sellable(candidate, quantity) === quantity && meetsReturn(priceLine(candidate, quantity, settings), settings);
-  const { limit, buyers } = candidate;
-  if (good(limit)) return limit;
-
-  const turns = buyers.length > 0 ? buyerTurns(candidate) : listingTurns(candidate, settings);
-  const points = [...new Set(turns)].filter((n) => n >= 1 && n < limit).sort((a, b) => a - b);
-  const last = points.findLastIndex(good);
-  if (last === -1) return 0;
-
-  let low = points[last] ?? 0;
-  let high = points[last + 1] ?? limit;
-  while (high - low > 1) {
-    const middle = Math.floor((low + high) / 2);
-    if (good(middle)) low = middle;
-    else high = middle;
-  }
-  return low;
+  if (good(candidate.limit)) return candidate.limit;
+  return candidate.buyers.length > 0 ? largestGoodSale(candidate, good) : largestGoodListing(candidate, settings, good);
 }
 
 /**
- * The return rises and then falls with quantity: the 100 ISK minimum fee hurts small orders and
- * dearer levels hurt large ones.
+ * How far a line is above the minimum return rises and then falls with quantity: the 100 ISK
+ * minimum fee hurts small orders and dearer levels hurt large ones. So it is enough to look where
+ * the slope can change, then search between the last good point and the next bad one.
  */
-function listingTurns({ levels, sellPrice }: Candidate, { skills, standings }: TripSettings): number[] {
+function largestGoodListing(
+  { limit, levels, sellPrice }: Candidate,
+  { skills, standings }: TripSettings,
+  good: (quantity: number) => boolean,
+): number {
   const minimumFeeEnds = Math.floor(100 / (sellPrice * brokerFeeRate(skills.brokerRelations, standings)));
   const turns = [1, minimumFeeEnds, minimumFeeEnds + 1];
   let units = 0;
@@ -264,24 +259,55 @@ function listingTurns({ levels, sellPrice }: Candidate, { skills, standings }: T
     units += available;
     turns.push(units);
   }
-  return turns;
+  const points = [...new Set(turns)].filter((n) => n >= 1 && n < limit).sort((a, b) => a - b);
+  const last = points.findLastIndex(good);
+  return last === -1 ? 0 : lastGood(points[last] ?? 0, points[last + 1] ?? limit, good);
 }
 
+/** How many sets of buy orders are tried, so that a strange market can't keep the visitor waiting. */
+const MOST_ORDER_SETS = 200;
+
 /**
- * The return only rises where an order's minimum is reached, and falls until the next one. If any
- * quantity is good, so is the minimum of the highest order it fills, so those are looked at too.
+ * While the same orders are sold to, the return only falls with quantity. So this takes the largest
+ * quantity, lowers it until the last order is at its minimum, and goes on to the next set of orders
+ * if even that isn't good.
  */
-export function buyerTurns({ buyers, limit }: Candidate): number[] {
-  const turns: number[] = [];
+function largestGoodSale(candidate: Candidate, good: (quantity: number) => boolean): number {
+  // If any quantity is good, so is the minimum of the highest order it fills.
+  const { buyers, limit } = candidate;
+  const minimums = buyers.map(([, , minimum]) => minimum).filter((minimum) => minimum <= limit);
+  const fallback = Math.max(0, ...minimums.filter(good));
+  let quantity = limit;
+  for (let sets = 0; sets < MOST_ORDER_SETS && quantity > fallback; sets++) {
+    if (good(quantity)) return quantity;
+    const least = leastFromSameOrders(buyers, quantity);
+    if (good(least)) return lastGood(least, quantity, good);
+    quantity = sellable(candidate, least - 1);
+  }
+  return fallback;
+}
+
+/** The smallest quantity that is sold to the same orders as this one. */
+function leastFromSameOrders(buyers: BuyOrder[], quantity: number): number {
   let units = 0;
+  let least = 0;
   for (const [, wanted, minimum] of buyers) {
-    turns.push(minimum);
-    const taken = Math.min(limit - units, wanted);
+    const taken = Math.min(quantity - units, wanted);
     if (taken < minimum) continue;
-    turns.push(units + minimum, units + taken);
+    least = units + minimum;
     units += taken;
   }
-  return turns;
+  return least;
+}
+
+/** Searches between a good quantity and a larger bad one. */
+function lastGood(low: number, high: number, good: (quantity: number) => boolean): number {
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (good(middle)) low = middle;
+    else high = middle;
+  }
+  return low;
 }
 
 /** The share of a sale left after tax and any broker fee, before the fee's minimum. */

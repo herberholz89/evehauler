@@ -1,7 +1,6 @@
 /** Picks what to load. Section 5.8 of the design. */
 
 import {
-  buyerTurns,
   evaluate,
   keptAfterFees,
   largestGoodQuantity,
@@ -11,7 +10,7 @@ import {
   sellable,
 } from './evaluate.ts';
 import type { Candidate, Competition, HiddenReason, Line, TripSettings } from './evaluate.ts';
-import type { HubFile, ItemInfo } from './files.ts';
+import type { BuyOrder, HubFile, ItemInfo } from './files.ts';
 
 export type LeftOutReason = 'contested' | 'did-not-fit';
 
@@ -126,7 +125,7 @@ class Option {
     return this.#line(quantity).cost;
   }
 
-  /** Profit as counted for ranking, or 0 if the quantity misses the minimum return or can't all be sold. */
+  /** Profit as counted for ranking, or 0 if it misses the minimum return or some units can't be sold without a loss. */
   value(quantity: number): number {
     return this.#line(quantity).value;
   }
@@ -193,7 +192,9 @@ function chooseLoad(options: Option[], settings: TripSettings): Quantities {
   for (const { order, quantities } of starts.slice(0, STARTS)) {
     const swapped = improve(quantities, order.slice(0, SWAP_POOL + settings.maxItems), settings);
     const pool = new Set([...order.filter((option) => swapped.has(option)), ...order].slice(0, SEARCH_POOL));
-    const improved = searchCombinations(swapped, [...pool], settings);
+    let improved = searchCombinations(swapped, [...pool], settings);
+    // The last item searched takes exactly the room that is left, so with minimums the order matters.
+    if (settings.sell === 'now') improved = searchCombinations(improved, [...pool].reverse(), settings);
     const value = valueOf(improved);
     if (isBetter(value, bestValue)) {
       best = improved;
@@ -359,8 +360,22 @@ function amountsToTry(candidate: Candidate, most: number): number[] {
   if (most <= few) return Array.from({ length: most }, (_, i) => most - i);
   const quarters = [1, 0.75, 0.5, 0.25].map((share) => Math.floor(most * share));
   if (candidate.buyers.length === 0) return quarters;
-  const amounts = [...quarters, ...buyerTurns({ ...candidate, limit: most })];
+  const amounts = [...quarters, ...buyerTurns(candidate.buyers, most)];
   return [...new Set(amounts.map((amount) => sellable(candidate, Math.min(amount, most))))].sort((a, b) => b - a);
+}
+
+/** The quantities at which each buy order starts and ends, and each order's own minimum. */
+function buyerTurns(buyers: BuyOrder[], most: number): number[] {
+  const turns: number[] = [];
+  let units = 0;
+  for (const [, wanted, minimum] of buyers) {
+    turns.push(minimum);
+    const taken = Math.min(most - units, wanted);
+    if (taken < minimum) continue;
+    turns.push(units + minimum, units + taken);
+    units += taken;
+  }
+  return turns;
 }
 
 function valueOf(quantities: Quantities): number {

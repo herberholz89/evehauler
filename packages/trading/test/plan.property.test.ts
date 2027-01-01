@@ -1,12 +1,14 @@
 import * as fc from 'fast-check';
 import { expect, test } from 'vitest';
-import { evaluate, planTrip, priceLine, sellable, sellToOrders } from '../src/index.ts';
-import type { BuyOrder, Candidate, Line, TripSettings } from '../src/index.ts';
+import { evaluate, planTrip, priceLine, salesTaxRate, sellToOrders } from '../src/index.ts';
+import type { BuyOrder, Candidate, Line, SellLevel, TripSettings } from '../src/index.ts';
 import { market } from './market.ts';
 import type { Goods } from './market.ts';
 import { settings } from './samples.ts';
 
 const runs = { numRuns: Number(process.env['PROPERTY_RUNS'] ?? 300) };
+/** Without the usual preference for tiny numbers, which would rarely put a minimum out of reach. */
+const bulkRuns = { ...runs, unbiased: true };
 
 const ways = fc.constantFrom('list' as const, 'now' as const);
 
@@ -59,6 +61,50 @@ const limits = fc.record({
   budgetIsk: fc.integer({ min: 50, max: 40_000 }),
   maxItems: fc.integer({ min: 1, max: 5 }),
 });
+/** A few cheap units, many dearer ones, and orders whose minimums are often out of reach. */
+const bulkGoods = (maxLength: number): fc.Arbitrary<Goods[]> =>
+  fc
+    .array(
+      fc.record({
+        volume: fc.integer({ min: 1, max: 3 }),
+        price: fc.integer({ min: 50, max: 500 }),
+        cheap: fc.integer({ min: 5, max: 80 }),
+        step: fc.integer({ min: 0, max: 50 }),
+        buyers: fc.array(
+          fc.record({
+            markup: fc.integer({ min: 100, max: 250 }),
+            minimum: fc.oneof(fc.constant(1), fc.integer({ min: 20, max: 100 })),
+            extra: fc.integer({ min: 0, max: 60 }),
+          }),
+          { minLength: 1, maxLength: 4 },
+        ),
+      }),
+      { minLength: 1, maxLength },
+    )
+    .map((list) =>
+      list.map(({ volume, price, cheap, step, buyers }, i): Goods => {
+        const buy = buyers
+          .sort((a, b) => b.markup - a.markup)
+          .map(({ markup, minimum, extra }): BuyOrder => [(price * markup) / 100, minimum + extra, minimum]);
+        const sell: SellLevel[] = [
+          [price, cheap],
+          [price * (1 + step / 100), 100],
+        ];
+        return { typeId: i + 1, volume, from: { sell }, to: { buy } };
+      }),
+    );
+const bulkLimits = fc.record({
+  cargoM3: fc.integer({ min: 20, max: 400 }),
+  budgetIsk: fc.integer({ min: 2_000, max: 100_000 }),
+  maxItems: fc.integer({ min: 1, max: 2 }),
+  minReturn: fc.constantFrom(0, 0.01, 0.1, 0.5),
+});
+
+/** Whether the dearest unit bought costs less than the lowest buy order pays after tax. */
+function everyUnitEarns({ levels, soldTo }: Line, s: TripSettings): boolean {
+  const kept = 1 - salesTaxRate(s.skills.accounting);
+  return Math.max(...levels.map(([price]) => price)) < kept * Math.min(...soldTo.map(([price]) => price));
+}
 
 /** Every unit is sold, and no order gets less than its minimum or more than it asked for. */
 function checkSoldTo({ soldTo, quantity }: Line, buy: BuyOrder[]): void {
@@ -98,6 +144,18 @@ test('limits are never exceeded and quantities are positive whole numbers', asyn
   );
 });
 
+test('every unit sold to a buy order earns money', async () => {
+  await fc.assert(
+    fc.property(fc.oneof(goodsList({ maxLength: 30, soldPerDay: 200 }), bulkGoods(8)), bulkLimits, (goods, limit) => {
+      const { items, from, to } = market(goods);
+      const s: TripSettings = { ...settings, ...limit, sell: 'now' };
+      const { load, others } = planTrip(items, from, to, s);
+      for (const line of [...load, ...others.map((other) => other.line)]) expect(everyUnitEarns(line, s)).toBe(true);
+    }),
+    bulkRuns,
+  );
+});
+
 test('item order does not change the load', async () => {
   await fc.assert(
     fc.property(
@@ -119,13 +177,13 @@ test('item order does not change the load', async () => {
   );
 });
 
-/** The best possible profit, found by trying every combination. */
+/** The best possible profit without selling any unit at a loss, found by trying every combination. */
 function bestProfit(candidates: Candidate[], s: TripSettings): number {
   const options = candidates.map((candidate) =>
     Array.from({ length: candidate.limit }, (_, i) => i + 1)
-      .filter((n) => sellable(candidate, n) === n)
+      .filter((n) => s.sell === 'list' || sellToOrders(candidate.buyers, n).units === n)
       .map((n) => priceLine(candidate, n, s))
-      .filter((line) => line.profit >= s.minReturn * line.cost),
+      .filter((line) => line.profit >= s.minReturn * line.cost && (s.sell === 'list' || everyUnitEarns(line, s))),
   );
   const search = (i: number, space: number, budget: number, slots: number): number => {
     const lines = options[i];
@@ -140,18 +198,31 @@ function bestProfit(candidates: Candidate[], s: TripSettings): number {
   return search(0, s.cargoM3, s.budgetIsk, s.maxItems);
 }
 
+function checkNearBest(goods: Goods[], change: Partial<TripSettings>): void {
+  const { items, from, to } = market(goods);
+  const s: TripSettings = { ...settings, updates: 'often', ...change };
+  // Limits that are not yet cut to the minimum return, so that cutting them too far shows up here.
+  const uncut = { ...s, minReturn: 0 };
+  const candidates = items.flatMap((item) => {
+    const verdict = evaluate(item, from.items[item.typeId]!, to.items[item.typeId], uncut);
+    return verdict.kind === 'candidate' ? [verdict.candidate] : [];
+  });
+  expect(planTrip(items, from, to, s).profit).toBeGreaterThanOrEqual(0.95 * bestProfit(candidates, s) - 1e-6);
+}
+
 test('profit is at least 95% of the best possible on small cases', async () => {
   await fc.assert(
-    fc.property(goodsList({ maxLength: 5, soldPerDay: 10 }), limits, ways, (goods, limit, sell) => {
-      const { items, from, to } = market(goods);
-      const s: TripSettings = { ...settings, ...limit, updates: 'often', sell };
-      const candidates = items.flatMap((item) => {
-        const verdict = evaluate(item, from.items[item.typeId]!, to.items[item.typeId], s);
-        return verdict.kind === 'candidate' ? [verdict.candidate] : [];
-      });
-      expect(planTrip(items, from, to, s).profit).toBeGreaterThanOrEqual(0.95 * bestProfit(candidates, s) - 1e-6);
-    }),
+    fc.property(goodsList({ maxLength: 5, soldPerDay: 10 }), limits, ways, (goods, limit, sell) =>
+      checkNearBest(goods, { ...limit, sell }),
+    ),
     runs,
+  );
+});
+
+test('profit is at least 95% of the best possible for one or two items with large buy orders', async () => {
+  await fc.assert(
+    fc.property(bulkGoods(2), bulkLimits, (goods, limit) => checkNearBest(goods, { ...limit, sell: 'now' })),
+    bulkRuns,
   );
 });
 
