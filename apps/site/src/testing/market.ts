@@ -1,5 +1,5 @@
 import { HUB_IDS } from '@evehauler/trading';
-import type { HubFile, HubId, ItemInfo, ItemPrices, PriceIndex, StaticFile } from '@evehauler/trading';
+import type { BuyFile, HubFile, HubId, ItemInfo, ItemPrices, PriceIndex, StaticFile } from '@evehauler/trading';
 
 const base: ItemPrices = {
   sell: [],
@@ -16,6 +16,18 @@ const base: ItemPrices = {
   updated24h: 2,
 };
 const route = { highSec: { jumps: 15, lowestSecurity: 0.5 }, shortest: { jumps: 12, lowestSecurity: 0.3 } };
+
+/** Selling right away pays for Widget, then Gadget, then the Dust collector, but not for Sprocket. */
+const buyOrders: BuyFile['items'] = {
+  '1': [
+    [160, 30, 1],
+    [150, 30, 1],
+    [90, 1_000, 1],
+  ],
+  '2': [[180, 20, 1]],
+  '3': [[170, 50, 1]],
+  '4': [[20, 10, 1]],
+};
 
 /**
  * Prices as the site would download them. Three items are worth taking from Jita to anywhere:
@@ -57,11 +69,14 @@ export class FakePrices {
       },
     };
     const key = `hubs/${hub}/${dataTime.replace(/\D/g, '-')}.json`;
-    const old = this.index.hubs[hub]?.file;
-    if (old) this.files.delete(old);
+    const buyKey = key.replace('.json', '-buy.json');
+    const old = this.index.hubs[hub];
+    if (old) this.files.delete(old.file);
+    if (old?.buyFile) this.files.delete(old.buyFile);
     this.files.set(key, file);
+    this.files.set(buyKey, { formatVersion: 1, hub, dataTime, items: buyOrders } satisfies BuyFile);
     this.index = structuredClone(this.index);
-    this.index.hubs[hub] = { file: key, dataTime, publishedAt: dataTime };
+    this.index.hubs[hub] = { file: key, buyFile: buyKey, dataTime, publishedAt: dataTime };
   }
 
   readonly fetch = (key: string): Promise<Response> => {

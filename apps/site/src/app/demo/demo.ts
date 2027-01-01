@@ -5,7 +5,16 @@
 
 import type { Provider } from '@angular/core';
 import { HUB_IDS } from '@evehauler/trading';
-import type { HubFile, HubId, ItemInfo, ItemPrices, PriceIndex, StaticFile } from '@evehauler/trading';
+import type {
+  BuyFile,
+  BuyOrder,
+  HubFile,
+  HubId,
+  ItemInfo,
+  ItemPrices,
+  PriceIndex,
+  StaticFile,
+} from '@evehauler/trading';
 import { PRICE_FETCH } from '../prices/price.service';
 import type { PriceFetch } from '../prices/price.service';
 
@@ -64,9 +73,17 @@ function demoFetch(choice: Choice): PriceFetch {
     const volume = isWorst ? 0.01 : 1 + (i % 7) * 5;
     return { typeId: i + 1, name: i < names.length ? name : `${name} ${i}`, volume, buildable: false };
   });
+  const usualPriceOf = (item: ItemInfo, hub: HubId) => scale * (1 + (item.typeId % 9)) * (hub === 'jita' ? 1 : 1.5);
+  const soldPerDayOf = (item: ItemInfo) => (isWorst ? 40_000 : 20 + item.typeId * 3);
+  const buyOrders = (item: ItemInfo, hub: HubId): BuyOrder[] =>
+    Array.from({ length: 20 }, (_, n) => [
+      usualPriceOf(item, hub) * (0.95 - n / 100),
+      Math.ceil(soldPerDayOf(item) / 20),
+      n % 5 === 4 ? 5 : 1,
+    ]);
   const prices = (item: ItemInfo, hub: HubId): ItemPrices => {
-    const usualPrice = scale * (1 + (item.typeId % 9)) * (hub === 'jita' ? 1 : 1.5);
-    const soldPerDay = isWorst ? 40_000 : 20 + item.typeId * 3;
+    const usualPrice = usualPriceOf(item, hub);
+    const soldPerDay = soldPerDayOf(item);
     return {
       sell: Array.from({ length: 15 }, (_, n) => [usualPrice * (1 + n / 200), Math.ceil(soldPerDay / 10)]),
       buy: [],
@@ -97,9 +114,12 @@ function demoFetch(choice: Choice): PriceFetch {
   ]);
   for (const hub of HUB_IDS) {
     const file = `hubs/${hub}/demo.json`;
-    index.hubs[hub] = { file, dataTime, publishedAt: dataTime };
+    const buyFile = `hubs/${hub}/demo-buy.json`;
+    index.hubs[hub] = { file, buyFile, dataTime, publishedAt: dataTime };
     const listed = Object.fromEntries(items.map((item) => [item.typeId, prices(item, hub)]));
     files.set(file, { formatVersion: 1, hub, dataTime, items: listed } satisfies HubFile);
+    const wanted = Object.fromEntries(items.map((item) => [item.typeId, buyOrders(item, hub)]));
+    files.set(buyFile, { formatVersion: 1, hub, dataTime, items: wanted } satisfies BuyFile);
   }
   if (choice === 'missing') files.clear();
   return (key) => {

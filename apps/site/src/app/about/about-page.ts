@@ -27,9 +27,17 @@ import { SITE_NAME } from '../site';
 
       <h2>What a profit means here</h2>
       <p>
-        Every profit assumes that you buy from sell orders, list the goods at the planned price and sell all of them
-        there. The planned price is the cheaper of today's lowest price and the usual price over the last 30 days.
-        Prices can move while you fly, so treat a profit as an estimate and not a promise.
+        Every profit assumes that you buy from sell orders and sell everything at the other hub. Prices can move while
+        you fly, so treat a profit as an estimate and not a promise.
+      </p>
+      <p>
+        If you list and wait, the goods are listed at the planned price. That is the cheaper of today's lowest price and
+        the usual price over the last 30 days. Sales tax and the broker fee are taken off.
+      </p>
+      <p>
+        If you sell right away, the goods go to the buy orders that reach the hub, from the highest price down. An order
+        is skipped if you would bring fewer units than its minimum, and selling stops before a unit would lose money.
+        Sales tax is taken off, but there is no broker fee. Someone else may fill those orders before you arrive.
       </p>
 
       <h2>Your settings</h2>

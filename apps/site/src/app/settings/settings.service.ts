@@ -4,7 +4,11 @@ import { HUB_IDS } from '@evehauler/trading';
 import type { HubId, Skills, Standings, TripSettings } from '@evehauler/trading';
 
 /** What a visitor has chosen. Standings are kept for every hub, because each belongs to someone else. */
-export type Settings = Omit<TripSettings, 'standings'> & { standings: Record<HubId, Standings> };
+export type Settings = Omit<TripSettings, 'standings'> & {
+  standings: Record<HubId, Standings>;
+  /** Changes only the description of the route, never the plan. */
+  route: 'highSec' | 'shortest';
+};
 
 export const STORAGE_KEY = 'evehauler-settings';
 export const MOST_ITEMS = 50;
@@ -27,6 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
   minReturn: 0.1,
   sell: 'list',
   updates: 'rarely',
+  route: 'highSec',
   skills: { accounting: 0, brokerRelations: 0, advancedBrokerRelations: 0 },
   standings: noStandings(),
 };
@@ -103,6 +108,7 @@ function checked(saved: unknown): Settings {
     minReturn: number(values, 'minReturn', isMinReturn, defaults.minReturn),
     sell: oneOf(values['sell'], ['list', 'now'] as const, defaults.sell),
     updates: oneOf(values['updates'], ['rarely', 'daily', 'often'] as const, defaults.updates),
+    route: oneOf(values['route'], ['highSec', 'shortest'] as const, defaults.route),
     skills: {
       accounting: skill('accounting'),
       brokerRelations: skill('brokerRelations'),

@@ -49,6 +49,14 @@ import { formatDays, formatExact, formatIsk, formatNumber } from '../settings/am
             </div>
           }
         </dl>
+        @if (sellsNow()) {
+          <h3>Buy orders used in {{ destinationName() }}</h3>
+          <ul class="orders">
+            @for (order of item.soldTo; track $index) {
+              <li>{{ number(order[1]) }} at {{ exact(order[0]) }} ISK</li>
+            }
+          </ul>
+        }
       </section>
 
       <section>
@@ -72,6 +80,7 @@ export class ItemPanel implements OnInit {
   /** The hubs that aren't part of the trip, once downloaded. */
   readonly #others = signal<Partial<Record<HubId, HubFile | 'failed'>>>({});
 
+  protected readonly sellsNow = computed(() => this.settings().sell === 'now');
   protected readonly number = formatNumber;
   protected readonly exact = formatExact;
   protected readonly sourceName = computed(() => HUBS[this.source().hub].name);
@@ -82,11 +91,14 @@ export class ItemPanel implements OnInit {
     const units = formatNumber(quantity);
     const row = (name: string, amount: number, note: string) => ({ name, amount: `${formatExact(amount)} ISK`, note });
     const percent = (part: number) => `${formatNumber((100 * part) / sales)}% of the sale`;
+    const feeNote = brokerFee === 100 ? 'The smallest fee for an order' : percent(brokerFee);
     return [
-      row('Sale', sales, `${units} at ${formatExact(sellPrice)}`),
+      row('Sale', sales, `${units} at ${formatExact(sellPrice)}${this.sellsNow() ? ' on average' : ''}`),
       row('Purchase', -cost, `${units} at ${formatExact(averageBuy)} on average`),
       row('Sales tax', -salesTax, percent(salesTax)),
-      row('Broker fee', -brokerFee, brokerFee === 100 ? 'The smallest fee for an order' : percent(brokerFee)),
+      this.sellsNow()
+        ? row('Broker fee', 0, 'None when selling to buy orders')
+        : row('Broker fee', -brokerFee, feeNote),
       row('Profit', profit, `${formatNumber((100 * profit) / cost)}% return on cost`),
     ];
   });
@@ -107,12 +119,9 @@ export class ItemPanel implements OnInit {
 
   protected readonly facts = computed(() => {
     const line = this.line();
-    const { skills, standings } = this.settings();
     const there = this.destination().items[line.item.typeId];
     const cheapest = there?.sell[0]?.[0];
-    const rate = brokerFeeRate(skills.brokerRelations, standings);
-    const change = priceChangeFee(line.sales, line.sales, rate, skills.advancedBrokerRelations);
-    return [
+    const facts = [
       { name: 'Sold a day', value: `${formatNumber(there?.soldPerDay ?? 0)} across the region` },
       { name: 'Cheapest now', value: cheapest === undefined ? 'None on sale' : formatIsk(cheapest) },
       { name: 'Usual price', value: formatIsk(there?.usualPrice ?? 0) },
@@ -120,6 +129,14 @@ export class ItemPanel implements OnInit {
         name: 'Orders updated',
         value: `${there?.updated3h ?? 0} in 3 hours, ${there?.updated24h ?? 0} in 24 hours`,
       },
+    ];
+    if (this.sellsNow()) return facts;
+
+    const { skills, standings } = this.settings();
+    const rate = brokerFeeRate(skills.brokerRelations, standings);
+    const change = priceChangeFee(line.sales, line.sales, rate, skills.advancedBrokerRelations);
+    return [
+      ...facts,
       { name: 'Expected time to sell', value: formatDays(line.daysToSell) },
       { name: 'One price change costs', value: formatIsk(change) },
     ];

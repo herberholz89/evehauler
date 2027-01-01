@@ -6,6 +6,7 @@ import type { PriceProblem, RoutePrices } from '../prices/price.service';
 import { formatIsk, formatNumber } from '../settings/amount';
 import { SettingsService } from '../settings/settings.service';
 import { Clock } from '../shell/clock';
+import { routeText } from './trip-advice';
 import { TripForm } from './trip-form';
 import { TripTable } from './trip-table';
 
@@ -73,7 +74,11 @@ const REASONS: [HiddenReason, string][] = [
             </div>
             <div>
               <dt>Route</dt>
-              <dd>{{ shown.jumps }}, all high-sec</dd>
+              <dd>{{ shown.route }}</dd>
+            </div>
+            <div>
+              <dt>Selling</dt>
+              <dd>{{ shown.settings.sell === 'now' ? 'Sold to buy orders' : 'Listed for sale' }}</dd>
             </div>
           </dl>
           <app-trip-table
@@ -124,24 +129,24 @@ export class TripPage {
   protected readonly result = computed(() => {
     const prices = this.#loaded();
     if (!prices) return null;
-    const { source, destination, statics } = prices;
+    const { sell, source, destination, statics } = prices;
     const all = this.#settings();
-    // The route comes from the prices, so results never mix one route's name with another's numbers.
+    // These come from the prices, so results never mix one trip's words with another's numbers.
     const settings: TripSettings = {
       ...all,
       from: source.hub,
       to: destination.hub,
+      sell,
       standings: all.standings[destination.hub],
     };
     const trip = planTrip(statics.items, source, destination, settings);
-    const { jumps } = statics.routes[`${source.hub}-${destination.hub}`].highSec;
     const hidden = REASONS.map(([reason, text]) => ({ text, count: trip.hidden[reason].length }));
     return {
       prices,
       settings,
       trip,
       title: `${HUBS[source.hub].name} to ${HUBS[destination.hub].name}`,
-      jumps: `${jumps} ${jumps === 1 ? 'jump' : 'jumps'}`,
+      route: routeText(statics.routes[`${source.hub}-${destination.hub}`][all.route]),
       others: othersText(trip.others),
       hidden: hidden.filter(({ count }) => count > 0),
       hiddenTotal: hidden.reduce((total, { count }) => total + count, 0),
@@ -167,23 +172,23 @@ export class TripPage {
   });
 
   constructor() {
-    const route = computed(() => `${this.#settings().from}-${this.#settings().to}`);
-    let previous = untracked(route);
+    const needed = computed(() => `${this.#settings().from}-${this.#settings().to}-${this.#settings().sell}`);
+    let previous = untracked(needed);
     effect(() => {
-      const current = route();
+      const current = needed();
       if (current === previous) return;
       previous = current;
-      // Before the first plan, choosing hubs downloads nothing.
+      // Before the first plan, choosing hubs or how to sell downloads nothing.
       if (untracked(() => this.#loaded() || this.loading() || this.problem())) void untracked(() => this.load());
     });
   }
 
   protected async load(): Promise<void> {
     const load = ++this.#latestLoad;
-    const { from, to } = this.#settings();
+    const { from, to, sell } = this.#settings();
     this.loading.set(true);
     try {
-      const prices = await this.#prices.load(from, to);
+      const prices = await this.#prices.load(from, to, sell);
       if (load !== this.#latestLoad) return;
       this.#prices.show(prices);
       this.#clock.tick();

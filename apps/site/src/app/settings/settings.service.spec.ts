@@ -16,6 +16,7 @@ test('the first visit starts with the defaults from the design', () => {
     minReturn: 0.1,
     sell: 'list',
     updates: 'rarely',
+    route: 'highSec',
   });
 });
 test('settings and skills survive a reload', () => {
@@ -24,11 +25,18 @@ test('settings and skills survive a reload', () => {
     from: 'hek',
     budgetIsk: 5e8,
     sell: 'now',
+    route: 'shortest',
     skills: { accounting: 5, brokerRelations: 4, advancedBrokerRelations: 3 },
   });
   service.changeStandings('rens', { faction: 2.5, corporation: -1 });
   const reopened = open().settings();
-  expect(reopened).toMatchObject({ from: 'hek', budgetIsk: 5e8, sell: 'now', skills: { accounting: 5 } });
+  expect(reopened).toMatchObject({
+    from: 'hek',
+    budgetIsk: 5e8,
+    sell: 'now',
+    route: 'shortest',
+    skills: { accounting: 5 },
+  });
   expect(reopened.standings.rens).toEqual({ faction: 2.5, corporation: -1 });
   expect(reopened.standings.jita).toEqual({ faction: 0, corporation: 0 });
 });
@@ -39,6 +47,12 @@ test.each(['', 'null', '[]', '"text"', '{"settings', '7'])(
     expect(open().settings()).toEqual(DEFAULT_SETTINGS);
   },
 );
+test('settings saved before selling and route choices get the defaults for both', () => {
+  const { sell, route, ...older } = { ...DEFAULT_SETTINGS, from: 'hek' as const, budgetIsk: 5e8 };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(older));
+  expect(open().settings()).toEqual({ ...older, sell, route });
+  expect([sell, route]).toEqual(['list', 'highSec']);
+});
 test('one damaged value does not lose the others', () => {
   localStorage.setItem(
     STORAGE_KEY,
@@ -49,6 +63,7 @@ test('one damaged value does not lose the others', () => {
       maxItems: 2.5,
       minReturn: '5',
       sell: 'never',
+      route: 'longest',
       updates: 'always',
       skills: { accounting: 9, brokerRelations: 4 },
       standings: { jita: { faction: 11, corporation: 3 }, hek: 'good' },

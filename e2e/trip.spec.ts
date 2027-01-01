@@ -151,6 +151,36 @@ test('the start page, options, plan and an open item have no accessibility probl
   await expectNoSidewaysScroll(page);
 });
 
+test('sells right away, by the shortest route', async ({ page }) => {
+  const buyFiles: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('-buy.json')) buyFiles.push(request.url());
+  });
+  await page.goto('/');
+  await page.getByLabel('From').selectOption('Amarr');
+  await page.getByLabel('To', { exact: true }).selectOption('Hek');
+  await page.getByRole('button', { name: 'Plan trip' }).click();
+  await expect(page.getByText('Listed for sale')).toBeVisible();
+  await expect(page.getByText('21 jumps, all high-sec')).toBeVisible();
+  expect(buyFiles).toEqual([]);
+
+  await page.getByText('Selling and route options').click();
+  await page.getByLabel("How I'll sell").selectOption('Sell right away');
+  await expect(page.getByText('Sold to buy orders')).toBeVisible();
+  expect(buyFiles).toEqual([expect.stringContaining('/hubs/hek/')]);
+  await expect(page.getByLabel('I can update orders')).toHaveCount(0);
+  await page.getByLabel('Route', { exact: true }).selectOption('Shortest');
+  await expect(page.getByText('15 jumps, through low-sec (lowest 0.2)')).toBeVisible();
+
+  await itemNames(page).first().click();
+  const panel = page.locator('.panel');
+  await expect(panel).toContainText('Buy orders used in Hek');
+  await expect(panel).toContainText('None when selling to buy orders');
+  await expect(panel).not.toContainText('Loading');
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+});
+
 test('warns when prices are old', async ({ page }) => {
   await page.clock.setFixedTime('2026-12-29T06:35:00Z');
   await plan(page);

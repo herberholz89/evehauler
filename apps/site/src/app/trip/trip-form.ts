@@ -10,6 +10,7 @@ import {
   MOST_ITEMS,
   SettingsService,
 } from '../settings/settings.service';
+import type { Settings } from '../settings/settings.service';
 
 type TextField = 'cargo' | 'budget' | 'maxItems' | 'minReturn' | 'faction' | 'corporation';
 
@@ -88,13 +89,23 @@ const PROBLEMS: Record<TextField, string> = {
           <fieldset>
             <legend>Trip</legend>
             <div class="field">
-              <label for="updates">I can update orders</label>
-              <select id="updates" (change)="chooseUpdates($event)">
-                @for (option of updateOptions; track option.id) {
-                  <option [value]="option.id" [selected]="option.id === settings().updates">{{ option.name }}</option>
+              <label for="sell">How I'll sell</label>
+              <select id="sell" (change)="chooseSell($event)">
+                @for (option of sellOptions; track option.id) {
+                  <option [value]="option.id" [selected]="option.id === settings().sell">{{ option.name }}</option>
                 }
               </select>
             </div>
+            @if (settings().sell === 'list') {
+              <div class="field">
+                <label for="updates">I can update orders</label>
+                <select id="updates" (change)="chooseUpdates($event)">
+                  @for (option of updateOptions; track option.id) {
+                    <option [value]="option.id" [selected]="option.id === settings().updates">{{ option.name }}</option>
+                  }
+                </select>
+              </div>
+            }
             <div class="field">
               <label for="max-items">Shopping list length</label>
               <input
@@ -124,6 +135,14 @@ const PROBLEMS: Record<TextField, string> = {
               @if (problems().minReturn) {
                 <p class="problem" id="min-return-problem">{{ messages.minReturn }}</p>
               }
+            </div>
+            <div class="field">
+              <label for="route">Route</label>
+              <select id="route" (change)="chooseRoute($event)">
+                @for (option of routeOptions; track option.id) {
+                  <option [value]="option.id" [selected]="option.id === settings().route">{{ option.name }}</option>
+                }
+              </select>
             </div>
           </fieldset>
 
@@ -194,6 +213,14 @@ export class TripForm {
   protected readonly messages = PROBLEMS;
   protected readonly hubs = HUB_IDS.map((id) => ({ id, name: HUBS[id].name }));
   protected readonly levels = [0, 1, 2, 3, 4, 5];
+  protected readonly sellOptions: { id: Settings['sell']; name: string }[] = [
+    { id: 'list', name: 'List and wait' },
+    { id: 'now', name: 'Sell right away' },
+  ];
+  protected readonly routeOptions: { id: Settings['route']; name: string }[] = [
+    { id: 'highSec', name: 'High-sec only' },
+    { id: 'shortest', name: 'Shortest' },
+  ];
   protected readonly updateOptions: { id: TripSettings['updates']; name: string }[] = [
     { id: 'rarely', name: 'Rarely' },
     { id: 'daily', name: 'Daily' },
@@ -248,6 +275,14 @@ export class TripForm {
     this.#service.change({ from: this.from(), to: this.to() });
     // Standings belong to the destination, so show what is saved for it.
     this.#typed.update((typed) => ({ ...typed, faction: undefined, corporation: undefined }));
+  }
+
+  protected chooseSell(event: Event): void {
+    this.#service.change({ sell: (event.target as HTMLSelectElement).value as Settings['sell'] });
+  }
+
+  protected chooseRoute(event: Event): void {
+    this.#service.change({ route: (event.target as HTMLSelectElement).value as Settings['route'] });
   }
 
   protected chooseUpdates(event: Event): void {

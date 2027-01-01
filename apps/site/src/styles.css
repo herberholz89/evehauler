@@ -357,6 +357,7 @@ dt {
 .totals dd {
   font-size: 1.2rem;
   font-weight: 600;
+  text-wrap: pretty;
   overflow-wrap: anywhere;
 }
 
@@ -454,6 +455,10 @@ dt {
 
 .panel section {
   min-width: 0;
+}
+
+.panel dl + h3 {
+  margin-top: 1.5rem;
 }
 
 .panel ul {

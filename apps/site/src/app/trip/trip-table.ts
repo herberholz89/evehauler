@@ -13,6 +13,17 @@ interface Row {
   stock: number;
 }
 
+const BY_PROFIT: Sort = { column: 'profit', up: false };
+const COLUMNS: { id: Column; name: string; isNumber: boolean }[] = [
+  { id: 'name', name: 'Item', isNumber: false },
+  { id: 'quantity', name: 'Quantity', isNumber: true },
+  { id: 'buy', name: 'Buy at', isNumber: true },
+  { id: 'sell', name: 'Sell at', isNumber: true },
+  { id: 'volume', name: 'm³', isNumber: true },
+  { id: 'stock', name: 'Stock there', isNumber: true },
+  { id: 'competition', name: 'Competition', isNumber: false },
+  { id: 'profit', name: 'Profit', isNumber: true },
+];
 const COMPETITION: Record<Competition, number> = { Low: 0, Medium: 1, High: 2 };
 const VALUE: Record<Column, (row: Row) => number | string> = {
   name: ({ line }) => line.item.name,
@@ -32,7 +43,7 @@ const VALUE: Record<Column, (row: Row) => number | string> = {
     <div class="field sort-by">
       <label for="sort-by">Sort by</label>
       <select id="sort-by" (change)="choose($event)">
-        @for (column of columns; track column.id) {
+        @for (column of columns(); track column.id) {
           <option [value]="column.id + '-down'" [selected]="isSorted(column.id, false)">
             {{ column.name }}, {{ column.id === 'name' ? 'Z to A' : 'highest first' }}
           </option>
@@ -50,7 +61,7 @@ const VALUE: Record<Column, (row: Row) => number | string> = {
       </caption>
       <thead role="rowgroup">
         <tr role="row">
-          @for (column of columns; track column.id) {
+          @for (column of columns(); track column.id) {
             <th
               scope="col"
               role="columnheader"
@@ -83,12 +94,14 @@ const VALUE: Record<Column, (row: Row) => number | string> = {
             <td role="cell" class="number" data-label="Sell at">{{ isk(line.sellPrice) }}</td>
             <td role="cell" class="number" data-label="m³">{{ number(line.volume) }}</td>
             <td role="cell" class="number" data-label="Stock there">{{ number(row.stock) }}</td>
-            <td role="cell" data-label="Competition">{{ line.competition }}</td>
+            @if (settings().sell === 'list') {
+              <td role="cell" data-label="Competition">{{ line.competition }}</td>
+            }
             <td role="cell" class="number profit" data-label="Profit">{{ isk(line.profit) }}</td>
           </tr>
           @if (open().has(id)) {
             <tr role="row" class="panel-row" [id]="'panel-' + id">
-              <td role="cell" [attr.colspan]="columns.length">
+              <td role="cell" [attr.colspan]="columns().length">
                 <app-item-panel
                   [line]="line"
                   [source]="source()"
@@ -109,17 +122,16 @@ export class TripTable {
   readonly destination = input.required<HubFile>();
   readonly settings = input.required<TripSettings>();
 
-  protected readonly columns: { id: Column; name: string; isNumber: boolean }[] = [
-    { id: 'name', name: 'Item', isNumber: false },
-    { id: 'quantity', name: 'Quantity', isNumber: true },
-    { id: 'buy', name: 'Buy at', isNumber: true },
-    { id: 'sell', name: 'Sell at', isNumber: true },
-    { id: 'volume', name: 'm³', isNumber: true },
-    { id: 'stock', name: 'Stock there', isNumber: true },
-    { id: 'competition', name: 'Competition', isNumber: false },
-    { id: 'profit', name: 'Profit', isNumber: true },
-  ];
-  protected readonly sort = signal<Sort>({ column: 'profit', up: false });
+  /** Nobody can undercut a sale to a buy order, so competition is only for listing. */
+  protected readonly columns = computed(() =>
+    COLUMNS.filter(({ id }) => id !== 'competition' || this.settings().sell === 'list'),
+  );
+  readonly #chosenSort = signal<Sort>(BY_PROFIT);
+  /** A choice by a column that isn't shown is kept until the column is back. */
+  protected readonly sort = computed(() => {
+    const chosen = this.#chosenSort();
+    return this.columns().some(({ id }) => id === chosen.column) ? chosen : BY_PROFIT;
+  });
 
   protected readonly rows = computed(() => {
     const items = this.destination().items;
@@ -131,7 +143,8 @@ export class TripTable {
 
   /** Items stay open while the plan changes around them, but not on a new route. */
   protected readonly open = linkedSignal<string, ReadonlySet<number>>({
-    source: () => `${this.source().hub}-${this.destination().hub}`,
+    // Computed, so that new prices for the same route don't count as a change.
+    source: computed(() => `${this.source().hub}-${this.destination().hub}`),
     computation: () => new Set(),
   });
 
@@ -145,12 +158,13 @@ export class TripTable {
 
   /** Names start from A and numbers from the highest. Choosing the same column again turns it round. */
   protected sortBy(column: Column): void {
-    this.sort.update((sort) => ({ column, up: sort.column === column ? !sort.up : column === 'name' }));
+    const sort = this.sort();
+    this.#chosenSort.set({ column, up: sort.column === column ? !sort.up : column === 'name' });
   }
 
   protected choose(event: Event): void {
     const [column, direction] = (event.target as HTMLSelectElement).value.split('-');
-    this.sort.set({ column: column as Column, up: direction === 'up' });
+    this.#chosenSort.set({ column: column as Column, up: direction === 'up' });
   }
 
   protected isSorted(column: Column, up: boolean): boolean {

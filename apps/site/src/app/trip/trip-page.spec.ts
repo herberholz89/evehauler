@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import type { ComponentFixture } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
+import type { StaticFile } from '@evehauler/trading';
 import { FakePrices } from '../../testing/market';
 import { App } from '../app';
 import { routes } from '../app.routes';
@@ -179,6 +180,110 @@ describe('sorting', () => {
   });
 });
 
+describe('choosing how to sell', () => {
+  const headings = () => all('.load thead th').map(text);
+  const sorts = () => [...field('Sort by').options].map(text);
+  const choices = (label: string) => [...field(label).options].map(text);
+  const hasField = (label: string) => all('label').some((element) => text(element) === label);
+  const buyFile = () => prices.index.hubs.dodixie!.buyFile!;
+
+  test('both ways are offered, and listing is chosen at first', async () => {
+    expect(choices("How I'll sell")).toEqual(['List and wait', 'Sell right away']);
+    expect(field("How I'll sell").value).toBe('list');
+    await enter("How I'll sell", 'now');
+    expect(prices.requests).toEqual([]);
+  });
+  test('selling right away updates the plan, and back again', async () => {
+    await plan();
+    expect(total('Selling')).toBe('Listed for sale');
+    expect(headings()).toContain('Competition');
+    expect(sorts().some((sort) => sort.startsWith('Competition'))).toBe(true);
+    expect(hasField('I can update orders')).toBe(true);
+
+    await enter("How I'll sell", 'now');
+    expect(total('Selling')).toBe('Sold to buy orders');
+    expect(items()).toEqual(['Widget', 'Gadget', 'Dust collector']);
+    // Widget: 30 at 160 and 30 at 150, less 7.5% tax and 6,000 to buy.
+    expect(cells('Profit')).toEqual(['2.6k ISK', '330 ISK', '85 ISK']);
+    expect(total('Expected profit')).toBe('3.02k ISK');
+    expect(headings()).toHaveLength(7);
+    expect(headings()).not.toContain('Competition');
+    expect(cells('Competition')).toEqual([]);
+    expect(sorts().filter((sort) => sort.startsWith('Competition'))).toEqual([]);
+    expect(hasField('I can update orders')).toBe(false);
+
+    await enter("How I'll sell", 'list');
+    expect(total('Selling')).toBe('Listed for sale');
+    expect(items()).toEqual(['Widget', 'Gadget', 'Sprocket']);
+    expect(cells('Competition')).toHaveLength(3);
+    expect(hasField('I can update orders')).toBe(true);
+  });
+  test('a sort by competition waits while there is none', async () => {
+    const sortedBy = () => all('.load th[aria-sort]').map((th) => `${text(th)} ${th.getAttribute('aria-sort')}`);
+    await plan();
+    await click('Competition');
+    await enter("How I'll sell", 'now');
+    expect(sortedBy()).toEqual(['Profit descending']);
+    expect(field('Sort by').value).toBe('profit-down');
+    expect(items()[0]).toBe('Widget');
+    await enter("How I'll sell", 'list');
+    expect(sortedBy()).toEqual(['Competition descending']);
+    expect(field('Sort by').value).toBe('competition-down');
+
+    await enter("How I'll sell", 'now');
+    await click('Profit');
+    expect(sortedBy()).toEqual(['Profit ascending']);
+    expect(items()[0]).toBe('Dust collector');
+  });
+  test('when buy orders cannot be loaded, the old results stay and say how they sell', async () => {
+    await plan();
+    await click('Widget');
+    prices.missing.add(buyFile());
+    await enter("How I'll sell", 'now');
+    expect(text(page.querySelector('[role=alert]'))).toContain("Prices can't be loaded");
+    expect(total('Selling')).toBe('Listed for sale');
+    expect(total('Expected profit')).toBe('7.62k ISK');
+    expect(headings()).toContain('Competition');
+    expect(text(page.querySelector('.panel'))).toContain('Expected time to sell');
+    // Other changes still use the prices that are loaded.
+    await enter('Cargo space', '120');
+    expect(total('Selling')).toBe('Listed for sale');
+
+    prices.missing.clear();
+    await click('Try again');
+    expect(page.querySelector('[role=alert]')).toBeNull();
+    expect(total('Selling')).toBe('Sold to buy orders');
+  });
+  test('the choice survives a reload', async () => {
+    await enter("How I'll sell", 'now');
+    await enter('Route', 'shortest');
+    await open();
+    expect([field("How I'll sell").value, field('Route').value]).toEqual(['now', 'shortest']);
+  });
+});
+
+describe('choosing a route', () => {
+  test('the shortest changes only the words, and downloads nothing', async () => {
+    expect([...field('Route').options].map(text)).toEqual(['High-sec only', 'Shortest']);
+    await plan();
+    expect(total('Route')).toBe('15 jumps, all high-sec');
+    const before = [cells('Quantity'), cells('Profit'), total('Expected profit')];
+    prices.requests = [];
+    await enter('Route', 'shortest');
+    expect(total('Route')).toBe('12 jumps, through low-sec (lowest 0.3)');
+    expect([cells('Quantity'), cells('Profit'), total('Expected profit')]).toEqual(before);
+    expect(prices.requests).toEqual([]);
+  });
+  test('both choices can be the same route', async () => {
+    const same = { jumps: 8, lowestSecurity: 0.5 };
+    (prices.files.get('static.json') as StaticFile).routes['jita-dodixie'] = { highSec: same, shortest: same };
+    await plan();
+    expect(total('Route')).toBe('8 jumps, all high-sec');
+    await enter('Route', 'shortest');
+    expect(total('Route')).toBe('8 jumps, all high-sec');
+  });
+});
+
 describe('opening an item', () => {
   beforeEach(async () => {
     await plan();
@@ -196,6 +301,23 @@ describe('opening an item', () => {
     const { Sale, Purchase, 'Sales tax': tax, 'Broker fee': fee, Profit } = amounts();
     expect([Sale, Purchase, tax, fee, Profit]).toEqual([12_000, -6_000, -900, -360, 4_740]);
     expect(Sale! + Purchase! + tax! + fee!).toBeCloseTo(Profit!);
+  });
+  test('selling right away shows the buy orders used, and nothing about waiting', async () => {
+    await click('Widget');
+    expect(text(page.querySelector('.panel'))).toContain('Expected time to sell');
+    expect(text(page.querySelector('.panel'))).not.toContain('Buy orders used');
+    await enter("How I'll sell", 'now');
+    const { Sale, Purchase, 'Sales tax': tax, 'Broker fee': fee, Profit } = amounts();
+    expect([Sale, Purchase, tax, fee, Profit]).toEqual([9_300, -6_000, -697.5, 0, 2_602.5]);
+    expect(Sale! + Purchase! + tax! + fee!).toBeCloseTo(Profit!);
+    const rows = all('.panel .breakdown div').map((row) => [...row.children].map(text));
+    expect(rows).toContainEqual(['Sale', '9,300.00 ISK', '60 at 155.00 on average']);
+    expect(rows).toContainEqual(['Broker fee', '0.00 ISK', 'None when selling to buy orders']);
+    const sold = all('.panel h3').find(
+      (heading) => text(heading) === 'Buy orders used in Dodixie',
+    )!.nextElementSibling!;
+    expect([...sold.children].map(text)).toEqual(['30 at 160.00 ISK', '30 at 150.00 ISK']);
+    expect(text(page.querySelector('.panel'))).not.toMatch(/time to sell|price change/);
   });
   test('stock at all five hubs is shown, with where to buy and sell in words', async () => {
     await click('Widget');
@@ -324,6 +446,7 @@ test('the About page names the sources and says the site is unofficial', async (
   expect(about).toContain('EVE Ref');
   expect(about).toContain('ESI');
   expect(about).toContain('trademark');
+  expect(about).toContain('sell right away');
 });
 
 test('a screen reader hears one item as one item', async () => {
