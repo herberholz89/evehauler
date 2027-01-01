@@ -72,7 +72,9 @@ It earns repeat visits with three promises:
 | When | Features |
 |---|---|
 | **Next** | Recheck my load, station trading with buy-side competition, return trips, route danger, saved searches |
-| **Later** | EVE login, price and undercut alerts, more regions, player structures, estimated build costs |
+| **Later** | EVE login, price and undercut alerts, more regions, player structures, estimated build costs, filtering supply gaps by blueprints you own |
+
+The blueprint filter depends on EVE login: blueprints are imported automatically, because players own too many to enter by hand. Login stays optional, and everything else works without it.
 
 ## 4. Screens
 
@@ -124,6 +126,8 @@ Three filters: **All gaps**, **Haul from another hub** and **Build it myself**. 
 Columns: item, stock left against usual stock, where to get it or build cost, usual price, competition, profit.
 
 A gap with no worthwhile source hub is still listed under "All gaps", marked "No good source right now", because a builder may be able to fill it.
+
+Each gap with a worthwhile source hub has a **Plan this trip** link. It opens the trip planner with From set to that source and To set to the hub being supplied, and keeps the visitor's own cargo space, budget and other settings.
 
 ### 4.4 Opening an item
 
