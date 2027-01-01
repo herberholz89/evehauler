@@ -446,6 +446,8 @@ test('age is rounded down', () => expect(ageText('2026-12-24T10:00:00Z', new Dat
 
 ### Phase 2: Full trip planner
 
+Planned in full in [2027-01-01-phase-2-plan.md](2027-01-01-phase-2-plan.md).
+
 - Sell right away, using buy-order depth, range and minimum quantities
 - High-sec or shortest route
 - Cargo hold drawing linked to the table
