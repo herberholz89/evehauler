@@ -11,7 +11,7 @@ export interface TripSettings {
   cargoM3: number;
   budgetIsk: number;
   maxItems: number;
-  /** Smallest acceptable profit as a fraction of cost, so 5% is 0.05. */
+  /** Smallest acceptable profit as a fraction of cost, so 10% is 0.1. */
   minReturn: number;
   updates: 'rarely' | 'daily' | 'often';
   skills: Skills;
