@@ -232,11 +232,13 @@ Based on sell orders at the hub created or changed in the last 24 hours. ESI upd
 
 | Orders updated in 24 hours | Rating |
 |---|---|
-| 0–4 | Low |
-| 5–9 | Medium |
+| 0–2 | Low |
+| 3–9 | Medium |
 | 10 or more | High |
 
-In our test, items with 0–1 updates were undercut within 3 hours 13% of the time, against 72% for items with 20 or more. The cut-offs need checking on more days before launch.
+In our test, items with 0–1 updates were undercut within 3 hours 13% of the time, against 72% for items with 20 or more.
+
+Medium starts at 3 because that is where the risk jumps. Between the evening of December 28 and the next morning, 11 hours later, the cheapest price fell below the planned price for 19% of realistic trades with 2 updates, 40% with 3 and 39% with 4. That is one night of data. The cut-offs need checking on more days before launch.
 
 The visitor's answer to "I can update orders" changes which items are picked **(call)**:
 
