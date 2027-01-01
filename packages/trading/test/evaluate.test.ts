@@ -139,8 +139,8 @@ describe('how much to bring', () => {
 
 test.each([
   [0, 'Low'],
-  [4, 'Low'],
-  [5, 'Medium'],
+  [2, 'Low'],
+  [3, 'Medium'],
   [9, 'Medium'],
   [10, 'High'],
 ])('%i updates in 24 hours is %s competition', (updates, rating) => {

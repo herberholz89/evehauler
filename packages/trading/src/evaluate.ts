@@ -64,7 +64,7 @@ const UNCLEAR_PRICE_RATIO = 1.5;
 
 export function competitionOf(updated24h: number): Competition {
   if (updated24h >= 10) return 'High';
-  return updated24h >= 5 ? 'Medium' : 'Low';
+  return updated24h >= 3 ? 'Medium' : 'Low';
 }
 
 export function evaluate(

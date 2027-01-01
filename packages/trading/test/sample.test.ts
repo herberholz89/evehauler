@@ -98,21 +98,21 @@ test('the whole plan for each sample stays the same', () => {
     '1 Scythe Fleet Issue: 11031825',
     '1 ORE Ice Mining Laser: 10720000',
     '1994 Pulse-Mimic Circuitry: 10465160',
-    '1 High Energy Physics: 9851700',
     '430 Republic Strategic Intel: 7858250',
     '1 Stabber Fleet Issue: 5655000',
     '1 Tengu Propulsion - Chassis Optimization: 5241150',
+    '2 Republic Fleet Medium Cap Battery: 5055200',
   ]);
   expect(summary(plan('busy'))).toEqual([
-    '1 Deluge: 19968500',
     '1 Legion Propulsion - Wake Limiter: 19442100',
     '17 Cryostatic Estimator: 17543500',
     '1 Breacher Pod Launcher Operation: 15819850',
     "1 Eifyr and Co. 'Alchemist' Biology BY-810: 15081500",
     '2004 Auto-Integrity Preservation Seal: 14545834',
-    '28 Improved Cloaking Device II: 8708100',
+    "4 Extended 'Brainfreeze' Cerebral Accelerator: 12020260",
+    '1 Scythe Fleet Issue: 11011825',
     '430 Republic Strategic Intel: 8509700',
     '1 ORE Ice Mining Laser: 7750800',
-    '1 Pithum A-Type Thermal Shield Amplifier: 6326050',
+    "1 Poteque 'Prospector' Astrometric Acquisition AQ-706: 6163325",
   ]);
 });

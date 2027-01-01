@@ -33,7 +33,7 @@ const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 600;
 async function plan(page: Page): Promise<void> {
   await page.goto('/');
   await page.getByRole('button', { name: 'Plan trip' }).click();
-  await expect(status(page)).toHaveText('Jita to Dodixie: 10 items, 108M ISK expected profit');
+  await expect(status(page)).toHaveText('Jita to Dodixie: 10 items, 104M ISK expected profit');
 }
 
 async function expectAccessible(page: Page): Promise<void> {
@@ -67,7 +67,7 @@ test('plans a trip, sorts it, opens an item and changes the budget', async ({ pa
   await plan(page);
   await expect(page.getByText('Prices 4 min old')).toBeVisible();
   await expect(itemNames(page).first()).toHaveText('Legion Propulsion - Wake Limiter');
-  await expect(profitOf(page)).toHaveText('108M ISK');
+  await expect(profitOf(page)).toHaveText('104M ISK');
   await expect(page.getByText('15 jumps, all high-sec')).toBeVisible();
 
   if (isPhone(page)) await page.getByLabel('Sort by').selectOption({ label: 'Item, A to Z' });
@@ -86,8 +86,8 @@ test('plans a trip, sorts it, opens an item and changes the budget', async ({ pa
   await expectNoSidewaysScroll(page);
 
   await page.getByLabel('Budget, ISK').fill('200M');
-  await expect(status(page)).not.toContainText('108M ISK');
-  await expect(profitOf(page)).not.toHaveText('108M ISK');
+  await expect(status(page)).not.toContainText('104M ISK');
+  await expect(profitOf(page)).not.toHaveText('104M ISK');
   await expect(itemNames(page).first()).toBeVisible();
 });
 
@@ -126,7 +126,7 @@ test('everything works with only the keyboard', async ({ page }) => {
   await expect(budget).toHaveValue('200M');
   await page.keyboard.press('Enter');
   await expect(status(page)).toContainText('expected profit');
-  await expect(profitOf(page)).not.toHaveText('108M ISK');
+  await expect(profitOf(page)).not.toHaveText('104M ISK');
 });
 
 test('a bad value is explained, and keeps the trip from being planned', async ({ page }) => {
