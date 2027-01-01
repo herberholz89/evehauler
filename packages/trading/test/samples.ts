@@ -8,6 +8,7 @@ export const settings: TripSettings = {
   budgetIsk: 2e9,
   maxItems: 10,
   minReturn: 0.1,
+  sell: 'list',
   updates: 'rarely',
   skills: { accounting: 0, brokerRelations: 0, advancedBrokerRelations: 0 },
   standings: { faction: 0, corporation: 0 },

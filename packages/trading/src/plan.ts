@@ -1,6 +1,15 @@
 /** Picks what to load. Section 5.8 of the design. */
 
-import { evaluate, keptAfterFees, meetsReturn, priceLine } from './evaluate.ts';
+import {
+  buyerTurns,
+  evaluate,
+  keptAfterFees,
+  largestGoodQuantity,
+  meetsReturn,
+  priceLine,
+  purchase,
+  sellable,
+} from './evaluate.ts';
 import type { Candidate, Competition, HiddenReason, Line, TripSettings } from './evaluate.ts';
 import type { HubFile, ItemInfo } from './files.ts';
 
@@ -40,6 +49,7 @@ export function planTrip(items: ItemInfo[], source: HubFile, destination: HubFil
     'unclear-price': 0,
     'too-slow': 0,
     'low-return': 0,
+    'minimum-too-high': 0,
   };
   const candidates: Candidate[] = [];
   for (const item of [...items].sort((a, b) => a.typeId - b.typeId)) {
@@ -50,7 +60,8 @@ export function planTrip(items: ItemInfo[], source: HubFile, destination: HubFil
     if (verdict.kind === 'candidate') candidates.push(verdict.candidate);
   }
 
-  const weights = RANKING_WEIGHT[settings.updates];
+  // Nobody can undercut a sale to a buy order.
+  const weights = RANKING_WEIGHT[settings.sell === 'now' ? 'often' : settings.updates];
   const options = candidates.map((candidate) => new Option(candidate, weights[candidate.competition], settings));
   const quantities = chooseLoad(
     options.filter((option) => option.weight > 0 && option.alone > 0),
@@ -89,6 +100,7 @@ class Option {
   readonly mostPerUnit: number;
   readonly #settings: TripSettings;
   readonly #lines = new Map<number, { cost: number; value: number }>();
+  readonly #good = new Map<number, number>();
 
   constructor(candidate: Candidate, weight: number, settings: TripSettings) {
     this.candidate = candidate;
@@ -105,14 +117,16 @@ class Option {
     let quantity = item.volume > 0 ? Math.min(limit, Math.floor(space / item.volume)) : limit;
     if (quantity < 1) return 0;
     if (this.cost(quantity) > budget) quantity = this.#affordable(budget);
-    return quantity > 0 && this.value(quantity) > 0 ? quantity : 0;
+    quantity = sellable(this.candidate, quantity);
+    if (quantity === 0 || this.value(quantity) > 0) return quantity;
+    return this.candidate.buyers.length > 0 ? this.#largestGood(quantity) : 0;
   }
 
   cost(quantity: number): number {
     return this.#line(quantity).cost;
   }
 
-  /** Profit as counted for ranking, or 0 if the quantity is too small to give the minimum return. */
+  /** Profit as counted for ranking, or 0 if the quantity misses the minimum return or can't all be sold. */
   value(quantity: number): number {
     return this.#line(quantity).value;
   }
@@ -121,9 +135,26 @@ class Option {
     if (quantity === 0) return { cost: 0, value: 0 };
     let known = this.#lines.get(quantity);
     if (!known) {
-      const line = priceLine(this.candidate, quantity, this.#settings);
-      known = { cost: line.cost, value: meetsReturn(line, this.#settings) ? line.profit * this.weight : 0 };
+      known = this.#priced(quantity);
       this.#lines.set(quantity, known);
+    }
+    return known;
+  }
+
+  #priced(quantity: number): { cost: number; value: number } {
+    if (sellable(this.candidate, quantity) < quantity) {
+      return { cost: purchase(this.candidate.levels, quantity).cost, value: 0 };
+    }
+    const line = priceLine(this.candidate, quantity, this.#settings);
+    return { cost: line.cost, value: meetsReturn(line, this.#settings) ? line.profit * this.weight : 0 };
+  }
+
+  /** Too few units for one order's minimum go to orders that pay less, so fewer still can be better. */
+  #largestGood(limit: number): number {
+    let known = this.#good.get(limit);
+    if (known === undefined) {
+      known = largestGoodQuantity({ ...this.candidate, limit }, this.#settings);
+      this.#good.set(limit, known);
     }
     return known;
   }
@@ -301,7 +332,7 @@ function searchCombinations(start: Quantities, options: Option[], settings: Trip
     const room = Math.min(ceiling.total, ceiling.perM3 * space, ceiling.perIsk * budget);
     if (!isBetter(value + room, bestValue)) return;
 
-    for (const quantity of amountsToTry(option.most(space, budget))) {
+    for (const quantity of amountsToTry(option.candidate, option.most(space, budget))) {
       const added = option.value(quantity);
       if (added <= 0) continue;
       chosen.set(option, quantity);
@@ -319,10 +350,17 @@ function searchCombinations(start: Quantities, options: Option[], settings: Trip
   return best;
 }
 
-/** Every amount when there are few, otherwise quarters. */
-function amountsToTry(most: number): number[] {
-  if (most <= 12) return Array.from({ length: most }, (_, i) => most - i);
-  return [1, 0.75, 0.5, 0.25].map((share) => Math.floor(most * share));
+/**
+ * Every amount when there are few, otherwise quarters. Buy orders with minimums make some amounts
+ * much better than their neighbours, so more are tried, and where each order starts and ends.
+ */
+function amountsToTry(candidate: Candidate, most: number): number[] {
+  const few = candidate.buyers.length > 0 ? 24 : 12;
+  if (most <= few) return Array.from({ length: most }, (_, i) => most - i);
+  const quarters = [1, 0.75, 0.5, 0.25].map((share) => Math.floor(most * share));
+  if (candidate.buyers.length === 0) return quarters;
+  const amounts = [...quarters, ...buyerTurns({ ...candidate, limit: most })];
+  return [...new Set(amounts.map((amount) => sellable(candidate, Math.min(amount, most))))].sort((a, b) => b - a);
 }
 
 function valueOf(quantities: Quantities): number {

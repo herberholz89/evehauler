@@ -17,6 +17,7 @@ const REASONS: [HiddenReason, string][] = [
   ['unclear-price', 'no reliable sale price'],
   ['too-slow', 'would take more than 5 days to sell'],
   ['low-return', 'profit is below your minimum'],
+  ['minimum-too-high', 'buyers want more units than you can bring'],
 ];
 
 @Component({

@@ -25,6 +25,7 @@ export const DEFAULT_SETTINGS: Settings = {
   budgetIsk: 2e9,
   maxItems: 10,
   minReturn: 0.1,
+  sell: 'list',
   updates: 'rarely',
   skills: { accounting: 0, brokerRelations: 0, advancedBrokerRelations: 0 },
   standings: noStandings(),
@@ -100,6 +101,7 @@ function checked(saved: unknown): Settings {
     budgetIsk: number(values, 'budgetIsk', isAboveZero, defaults.budgetIsk),
     maxItems: number(values, 'maxItems', isMaxItems, defaults.maxItems),
     minReturn: number(values, 'minReturn', isMinReturn, defaults.minReturn),
+    sell: oneOf(values['sell'], ['list', 'now'] as const, defaults.sell),
     updates: oneOf(values['updates'], ['rarely', 'daily', 'often'] as const, defaults.updates),
     skills: {
       accounting: skill('accounting'),

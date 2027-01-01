@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { planTrip } from '../src/index.ts';
-import type { Trip, TripSettings } from '../src/index.ts';
+import type { BuyOrder, Trip, TripSettings } from '../src/index.ts';
 import { market } from './market.ts';
 import type { Goods } from './market.ts';
 import { settings } from './samples.ts';
@@ -82,6 +82,7 @@ test('hidden trades are counted by reason', () => {
     'unclear-price': 0,
     'too-slow': 0,
     'low-return': 0,
+    'minimum-too-high': 0,
   });
 });
 
@@ -108,6 +109,8 @@ test('a bulky item is swapped out when smaller ones earn more together', () => {
 test.each([
   ['ten items', {}],
   ['fifty items on a large budget', { maxItems: 50, budgetIsk: 2e10 }],
+  ['selling to 20 buy orders an item', { sell: 'now' as const }],
+  ['selling fifty items to 20 buy orders each', { sell: 'now' as const, maxItems: 50, budgetIsk: 2e10 }],
 ])('plans a full market of 11,000 items quickly: %s', (_, change) => {
   let seed = 7;
   const random = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
@@ -115,11 +118,21 @@ test.each([
     const buy = 10 ** (2 + 6 * random());
     const sell = buy * (0.8 + 0.8 * random());
     const soldPerDay = 10 ** (3 * random());
+    const buyOrders = Array.from({ length: 20 }, (_, n): BuyOrder => {
+      const minimum = n % 4 === 3 ? 5 : 1;
+      return [sell * (1 - n / 100), minimum + ((i + n) % 10), minimum];
+    });
     return {
       typeId: i + 1,
       volume: 10 ** (-2 + 5 * random()),
       from: { sell: Array.from({ length: 15 }, (_, n) => [buy * (1 + n / 100), Math.ceil(50 * random())]) },
-      to: { sell: [[sell, 1 + Math.floor(random() * soldPerDay)]], usualPrice: sell, medianAverage: sell, soldPerDay },
+      to: {
+        sell: [[sell, 1 + Math.floor(random() * soldPerDay)]],
+        usualPrice: sell,
+        medianAverage: sell,
+        soldPerDay,
+        buy: buyOrders,
+      },
     };
   });
   const { items, from, to } = market(goods);
