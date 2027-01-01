@@ -7,13 +7,13 @@ Real prices from two times of day, trimmed to about 90 items each. They are in t
 | `quiet` | 29 December 2026 | 06:10, few pilots online | ESI, through the refresh job                                                                    |
 | `busy`  | 28 December 2026 | 19:15, peak evening      | EVE Ref's saved copy of the same ESI orders, put through the refresh job's own summarising code |
 
-Sales history for both runs up to 28 December 2026. Each sample keeps every item planned from Jita to Dodixie with the default settings, the 40 best left out, and up to six for each reason a trade is hidden. The plan from the trimmed files is identical to the plan from the full ones.
+Sales history for both runs up to 28 December 2026. Each sample keeps every item planned from Jita to Dodixie with the default settings at the time, which had a 5% minimum return, the 40 best left out, and up to six for each reason a trade is hidden. At that minimum, the plan from the trimmed files is identical to the plan from the full ones. At today's 10% default, this was checked again for `quiet` only.
 
 `packages/trading/test/sample.test.ts` locks both plans. If a trading rule changes on purpose, work the three items below out again before changing that test.
 
 ## Three items worked out by hand
 
-Default settings: Jita to Dodixie, 60,000 m³, 2B ISK, no skills or standings. So sales tax is 7.5%, the broker fee is 3%, and 89.5% of a sale is kept. The formulas are in sections 5.2 to 5.5 of the design.
+Default settings: Jita to Dodixie, 60,000 m³, 2B ISK, 10% minimum return, no skills or standings. So sales tax is 7.5%, the broker fee is 3%, and 89.5% of a sale is kept. The formulas are in sections 5.2 to 5.5 of the design.
 
 ### Cryostatic Estimator, `quiet`
 
@@ -51,7 +51,7 @@ Limited by the orders that leave a profit, not by sales.
 
 ### Sisters Expanded Probe Launcher, `busy`
 
-Medium competition, which counts for half when choosing the load but never changes the profit shown.
+Medium competition, which counts for half when choosing the load but never changes the profit shown. It returns 7.5% of its cost, so it is planned with a 5% minimum return instead of the default.
 
 | Step              | Working                                            | Result         |
 | ----------------- | -------------------------------------------------- | -------------- |

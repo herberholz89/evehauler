@@ -24,7 +24,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cargoM3: 60_000,
   budgetIsk: 2e9,
   maxItems: 10,
-  minReturn: 0.05,
+  minReturn: 0.1,
   updates: 'rarely',
   skills: { accounting: 0, brokerRelations: 0, advancedBrokerRelations: 0 },
   standings: noStandings(),

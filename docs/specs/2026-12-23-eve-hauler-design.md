@@ -99,7 +99,7 @@ Budget accepts short forms such as `2B`, `500M` and `750k`.
 | How I'll sell: List and wait, or Sell right away | List and wait |
 | I can update orders: Rarely, Daily or Often | Rarely |
 | Maximum number of items | 10 |
-| Minimum return on cost | 5% |
+| Minimum return on cost | 10% |
 | Route: High-sec only, or Shortest | High-sec only |
 | Skills and standings | Untrained, no standings |
 

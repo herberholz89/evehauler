@@ -11,18 +11,21 @@ const settings: TripSettings = {
   cargoM3: 60_000,
   budgetIsk: 2e9,
   maxItems: 10,
-  minReturn: 0.05,
+  minReturn: 0.1,
   updates: 'rarely',
   skills: { accounting: 0, brokerRelations: 0, advancedBrokerRelations: 0 },
   standings: { faction: 0, corporation: 0 },
 };
 
-function plan(sample: 'quiet' | 'busy'): Trip {
+function plan(sample: 'quiet' | 'busy', minReturn = settings.minReturn): Trip {
   const read = (file: string): unknown =>
     JSON.parse(readFileSync(new URL(`../../../e2e/fixtures/${sample}/${file}`, import.meta.url), 'utf8'));
   const index = parsePriceIndex(read('index.json'));
   const hub = (id: HubId) => parseHubFile(read(index.hubs[id]!.file));
-  return planTrip(parseStaticFile(read('static.json')).items, hub('jita'), hub('dodixie'), settings);
+  return planTrip(parseStaticFile(read('static.json')).items, hub('jita'), hub('dodixie'), {
+    ...settings,
+    minReturn,
+  });
 }
 function line(trip: Trip, name: string) {
   const { item, quantity, cost, sellPrice, sales, salesTax, brokerFee, profit, daysToSell, competition } =
@@ -72,7 +75,8 @@ test('matches the hand calculations for the quiet sample', () => {
 });
 
 test('matches the hand calculation for the busy sample', () => {
-  expect(line(plan('busy'), 'Sisters Expanded Probe Launcher')).toEqual({
+  // It returns 7.5%, so it needs a lower minimum than the default.
+  expect(line(plan('busy', 0.05), 'Sisters Expanded Probe Launcher')).toEqual({
     quantity: 8,
     sellPrice: 38_160_000,
     cost: 254_240_000,
@@ -89,26 +93,26 @@ test('matches the hand calculation for the busy sample', () => {
 test('the whole plan for each sample stays the same', () => {
   expect(summary(plan('quiet'))).toEqual([
     '1 Legion Propulsion - Wake Limiter: 19482100',
-    '1 Perseverance: 18821000',
-    '2 Ishtar: 17887000',
     '1 Breacher Pod Launcher Operation: 15899850',
-    '1 Naga Navy Issue: 14775000',
-    '2 Pioneer Consortium Issue: 13938850',
     '17 Cryostatic Estimator: 12257678',
+    '1 Scythe Fleet Issue: 11031825',
     '1 ORE Ice Mining Laser: 10720000',
     '1994 Pulse-Mimic Circuitry: 10465160',
     '1 High Energy Physics: 9851700',
+    '430 Republic Strategic Intel: 7858250',
+    '1 Stabber Fleet Issue: 5655000',
+    '1 Tengu Propulsion - Chassis Optimization: 5241150',
   ]);
   expect(summary(plan('busy'))).toEqual([
     '1 Deluge: 19968500',
     '1 Legion Propulsion - Wake Limiter: 19442100',
-    '8 Sisters Expanded Probe Launcher: 18985600',
-    '1 Perseverance: 18678500',
-    '2 Ishtar: 17887000',
     '17 Cryostatic Estimator: 17543500',
     '1 Breacher Pod Launcher Operation: 15819850',
     "1 Eifyr and Co. 'Alchemist' Biology BY-810: 15081500",
-    '2 Pioneer Consortium Issue: 13858850',
-    '1 Large Disintegrator Specialization: 9474500',
+    '2004 Auto-Integrity Preservation Seal: 14545834',
+    '28 Improved Cloaking Device II: 8708100',
+    '430 Republic Strategic Intel: 8509700',
+    '1 ORE Ice Mining Laser: 7750800',
+    '1 Pithum A-Type Thermal Shield Amplifier: 6326050',
   ]);
 });
