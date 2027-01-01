@@ -68,22 +68,38 @@ test('ties go to the lower type ID', () => {
   expect(loaded(plan([{ typeId: 9 }, { typeId: 4 }], { maxItems: 1 }))).toEqual([[4, 60]]);
 });
 
-test('hidden trades are counted by reason', () => {
+test('hidden trades are listed by reason', () => {
   const trip = plan([
     { typeId: 1, to: { daysSold14: 2 } },
     { typeId: 2, to: { daysSold14: 2 } },
     { typeId: 3, to: { nearStock: 9_999 } },
     { typeId: 4, from: { sell: [[500, 10]] } },
   ]);
-  expect(trip.hidden).toEqual({
-    'rarely-sells': 2,
-    'stock-ahead': 1,
-    'high-price-only': 0,
-    'unclear-price': 0,
-    'too-slow': 0,
-    'low-return': 0,
-    'minimum-too-high': 0,
+  const ids = Object.fromEntries(
+    Object.entries(trip.hidden).map(([reason, items]) => [reason, items.map((item) => item.typeId)]),
+  );
+  expect(ids).toEqual({
+    'rarely-sells': [1, 2],
+    'stock-ahead': [3],
+    'high-price-only': [],
+    'unclear-price': [],
+    'too-slow': [],
+    'low-return': [],
+    'minimum-too-high': [],
   });
+});
+
+test('items that could never fit say why', () => {
+  expect(plan([{ typeId: 1 }], { cargoM3: 1 }).others).toMatchObject([{ reason: 'too-big' }]);
+  expect(plan([{ typeId: 1 }], { budgetIsk: 99 }).others).toMatchObject([{ reason: 'too-expensive' }]);
+  // Competition is the first reason given.
+  expect(plan([{ typeId: 1, to: { updated24h: 10 } }], { cargoM3: 1 }).others).toMatchObject([{ reason: 'contested' }]);
+});
+
+test('no item disappears from a full market', () => {
+  const trip = plan(Array.from({ length: 11_000 }, (_, i) => ({ typeId: i + 1, to: { daysSold14: i % 2 ? 14 : 2 } })));
+  const hidden = Object.values(trip.hidden).flat();
+  expect(trip.load.length + trip.others.length + hidden.length).toBe(11_000);
 });
 
 test('an empty market gives an empty load', () => {

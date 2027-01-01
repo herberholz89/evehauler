@@ -12,12 +12,13 @@ import {
 import type { Candidate, Competition, HiddenReason, Line, TripSettings } from './evaluate.ts';
 import type { BuyOrder, HubFile, ItemInfo } from './files.ts';
 
-export type LeftOutReason = 'contested' | 'did-not-fit';
+export type LeftOutReason = 'contested' | 'too-big' | 'too-expensive' | 'did-not-fit';
 
 export interface Trip {
   load: Line[];
   others: { line: Line; reason: LeftOutReason }[];
-  hidden: Record<HiddenReason, number>;
+  /** In type ID order. */
+  hidden: Record<HiddenReason, ItemInfo[]>;
   profit: number;
   cost: number;
   volume: number;
@@ -41,21 +42,21 @@ const SWAP_POOL = 50;
 const SWAP_STEPS = 600_000;
 
 export function planTrip(items: ItemInfo[], source: HubFile, destination: HubFile, settings: TripSettings): Trip {
-  const hidden: Record<HiddenReason, number> = {
-    'rarely-sells': 0,
-    'stock-ahead': 0,
-    'high-price-only': 0,
-    'unclear-price': 0,
-    'too-slow': 0,
-    'low-return': 0,
-    'minimum-too-high': 0,
+  const hidden: Record<HiddenReason, ItemInfo[]> = {
+    'rarely-sells': [],
+    'stock-ahead': [],
+    'high-price-only': [],
+    'unclear-price': [],
+    'too-slow': [],
+    'low-return': [],
+    'minimum-too-high': [],
   };
   const candidates: Candidate[] = [];
   for (const item of [...items].sort((a, b) => a.typeId - b.typeId)) {
     const prices = source.items[item.typeId];
     if (!prices) continue;
     const verdict = evaluate(item, prices, destination.items[item.typeId], settings);
-    if (verdict.kind === 'hidden') hidden[verdict.reason] += 1;
+    if (verdict.kind === 'hidden') hidden[verdict.reason].push(item);
     if (verdict.kind === 'candidate') candidates.push(verdict.candidate);
   }
 
@@ -70,12 +71,12 @@ export function planTrip(items: ItemInfo[], source: HubFile, destination: HubFil
   const load: Line[] = [];
   const others: Trip['others'] = [];
   for (const option of options) {
-    const { candidate, weight, alone } = option;
+    const { candidate, alone } = option;
     const quantity = quantities.get(option);
     if (quantity) load.push(priceLine(candidate, quantity, settings));
     else {
       const line = priceLine(candidate, alone || candidate.limit, settings);
-      others.push({ line, reason: weight === 0 ? 'contested' : 'did-not-fit' });
+      others.push({ line, reason: leftOutReason(option, settings) });
     }
   }
   load.sort(byProfit);
@@ -83,6 +84,13 @@ export function planTrip(items: ItemInfo[], source: HubFile, destination: HubFil
 
   const total = (key: 'profit' | 'cost' | 'volume') => load.reduce((sum, line) => sum + line[key], 0);
   return { load, others, hidden, profit: total('profit'), cost: total('cost'), volume: total('volume') };
+}
+
+function leftOutReason({ candidate, weight }: Option, { cargoM3, budgetIsk }: TripSettings): LeftOutReason {
+  if (weight === 0) return 'contested';
+  if (candidate.item.volume > cargoM3) return 'too-big';
+  const cheapest = candidate.levels[0]?.[0] ?? 0;
+  return cheapest > budgetIsk ? 'too-expensive' : 'did-not-fit';
 }
 
 function byProfit(a: Line, b: Line): number {

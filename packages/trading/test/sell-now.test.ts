@@ -320,7 +320,7 @@ describe('planning', () => {
       [2, 3],
     ]);
   });
-  test('hidden trades are counted', () => {
-    expect(plan([[150, 5000, 5000]]).hidden['minimum-too-high']).toBe(1);
+  test('hidden trades are listed', () => {
+    expect(plan([[150, 5000, 5000]]).hidden['minimum-too-high']).toMatchObject([{ typeId: 1 }]);
   });
 });

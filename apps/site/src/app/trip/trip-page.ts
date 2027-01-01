@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { HUBS, planTrip } from '@evehauler/trading';
-import type { HiddenReason, TripSettings } from '@evehauler/trading';
+import type { HiddenReason, LeftOutReason, TripSettings } from '@evehauler/trading';
 import { PriceError, PriceService } from '../prices/price.service';
 import type { PriceProblem, RoutePrices } from '../prices/price.service';
 import { formatIsk, formatNumber } from '../settings/amount';
@@ -135,7 +135,7 @@ export class TripPage {
     };
     const trip = planTrip(statics.items, source, destination, settings);
     const { jumps } = statics.routes[`${source.hub}-${destination.hub}`].highSec;
-    const hidden = REASONS.map(([reason, text]) => ({ text, count: trip.hidden[reason] }));
+    const hidden = REASONS.map(([reason, text]) => ({ text, count: trip.hidden[reason].length }));
     return {
       prices,
       settings,
@@ -202,7 +202,7 @@ export class TripPage {
   }
 }
 
-function othersText(others: { reason: 'contested' | 'did-not-fit' }[]): string {
+function othersText(others: { reason: LeftOutReason }[]): string {
   const contested = others.filter(({ reason }) => reason === 'contested').length;
   const didNotFit = others.length - contested;
   const parts = [
