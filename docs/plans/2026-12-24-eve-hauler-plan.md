@@ -462,6 +462,7 @@ test('age is rounded down', () => expect(ageText('2026-12-24T10:00:00Z', new Dat
 - Low-stock label and larger quantity limit in the trip planner
 - Supply gaps page, with haul and build filters and saved build costs
 - Best source hub for each gap
+- Link from each haulable gap to the trip planner, with both hubs filled in
 
 **Finished when** the gap list for a saved market sample matches results worked out separately.
 
