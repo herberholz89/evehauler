@@ -48,6 +48,8 @@ Commands that start with `npx wrangler` run on your own computer, from `apps/wor
 
 6. Connect the domain. `evehauler.com` is registered at Namecheap and uses Cloudflare's nameservers. In the `evehauler` Worker, open **Domains** and add `evehauler.com` as a custom domain. Cloudflare creates the DNS record and the certificate. If it says that a record already exists, delete the old one under the domain's **DNS → Records** first.
 
+7. See the visitor statistics. In the dashboard, open **Web Analytics** and choose `evehauler.com`. If it isn't there, add it and keep the automatic setup, because the site allows only the script that Cloudflare adds by itself. **Manage site** can leave out visitors from the EU or turn it off. If you turn it off, take the Privacy section on the About page out too.
+
 ### 2. Discord
 
 1. Make a private channel, then **Edit channel → Integrations → Webhooks → New webhook**, and copy its address.

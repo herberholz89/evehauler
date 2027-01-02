@@ -1474,6 +1474,15 @@ test('a slow answer for an old route never replaces the newer one', async () => 
   vi.restoreAllMocks();
 });
 
+test('the About page says what is counted about visitors', async () => {
+  await visit('/about');
+  expect(all('h2').map(text)).toContain('Privacy');
+  const about = text(page);
+  expect(about).toContain('Cloudflare Web Analytics');
+  expect(about).toContain('no cookies');
+  expect(about).toContain('Your budget, cargo space and other trip settings are not included.');
+});
+
 test('the About page names the sources and says the site is unofficial', async () => {
   await TestBed.inject(Router).navigateByUrl('/about');
   await settle();

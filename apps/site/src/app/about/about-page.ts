@@ -47,6 +47,21 @@ import { SITE_NAME } from '../site';
         that link to can see them.
       </p>
 
+      <h2>Privacy</h2>
+      <p>
+        To see how many people use the site, page views are counted with
+        <a href="https://www.cloudflare.com/web-analytics/">Cloudflare Web Analytics</a>. It uses no cookies.
+      </p>
+      <p>
+        Each count holds the page, such as the trip from Jita to Dodixie, the page that led you to it, your country,
+        browser and type of device, and how fast the page loaded. Your budget, cargo space and other trip settings are
+        not included.
+      </p>
+      <p>
+        If you block scripts from static.cloudflareinsights.com, you are not counted and everything else still works.
+        Cloudflare also runs the servers for this site, so your IP address reaches it with every visit.
+      </p>
+
       <h2>Legal</h2>
       <p>
         {{ name }} is an unofficial fan site. It is not affiliated with or endorsed by Fenris Creations or CCP hf. EVE
