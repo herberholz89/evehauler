@@ -336,6 +336,10 @@ legend {
   overflow-wrap: anywhere;
 }
 
+.link-note {
+  margin-top: 1.25rem;
+}
+
 .results {
   margin-top: 1.75rem;
 }

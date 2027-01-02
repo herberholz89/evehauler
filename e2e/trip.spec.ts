@@ -341,6 +341,7 @@ test.describe('a link to a trip', () => {
       page.getByText("This link had a budget and a minimum profit that can't be used, so the usual ones are shown."),
     ).toBeVisible();
     await expect(page.locator('.totals')).toBeVisible();
+    await expect(page.getByText('This plan uses current prices and your own skills')).toBeVisible();
     await expect(page.getByLabel('Budget, ISK')).toHaveValue('2B');
     await expect(page.locator('img')).toHaveCount(0);
     expect(dialogs).toBe(0);

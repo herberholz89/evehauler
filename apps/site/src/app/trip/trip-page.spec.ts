@@ -779,6 +779,26 @@ describe('links to a trip', () => {
     );
     expect(heading()).toBe('Jita to Hek');
   });
+  test('the page says that a linked plan uses current prices, until something is changed', async () => {
+    const NOTE = 'This plan uses current prices and your own skills, so it may differ from the one you were sent.';
+    const note = () => text(page.querySelector('.link-note'));
+    await plan();
+    expect(note()).toBe('');
+
+    const fake = new FakePrices();
+    fake.down = true;
+    await open(fake, `${LINK}&budget=`.replace('budget=1000000000&', ''));
+    expect(message()).not.toBe('');
+    expect(note()).toBe(''); // there is no plan yet
+    prices.down = false;
+    await click('Try again');
+    expect(note()).toBe(NOTE);
+    expect(page.querySelector('.link-note')!.closest('[role=alert]')).toBeNull();
+    expect(page.querySelector('.link-problem')!.nextElementSibling).toBe(page.querySelector('.link-note'));
+
+    await enter('Accounting', '5');
+    expect([note(), message()]).toEqual(['', '']);
+  });
   test('looking at one leaves the saved settings alone', async () => {
     await enter('Budget', '500M');
     const before = saved();

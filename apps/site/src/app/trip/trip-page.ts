@@ -31,6 +31,11 @@ const MINUTE_MS = 60_000;
     @if (linkProblem(); as text) {
       <p class="notice link-problem" role="status">{{ text }}</p>
     }
+    @if (showsLink() && result()) {
+      <p class="hint link-note">
+        This plan uses current prices and your own skills, so it may differ from the one you were sent.
+      </p>
+    }
 
     @if (problem(); as kind) {
       <div class="notice" role="alert">
@@ -159,12 +164,11 @@ export class TripPage {
     return `${from}-${to}-${sell}`;
   });
 
-  /** Only said until the visitor changes something, because the usual value may be gone after that. */
-  readonly #ignored = signal<{ names: string[]; settings: Settings } | null>(null);
-  protected readonly linkProblem = computed(() => {
-    const ignored = this.#ignored();
-    return ignored?.settings === this.#settings() ? ignoredText(ignored.names) : '';
-  });
+  /** What a link put on screen, and the names of its bad values. */
+  readonly #opened = signal<{ settings: Settings; ignored: string[] } | null>(null);
+  /** Notes about a link go away once the visitor changes something, because they may be untrue after that. */
+  protected readonly showsLink = computed(() => this.#opened()?.settings === this.#settings());
+  protected readonly linkProblem = computed(() => (this.showsLink() ? ignoredText(this.#opened()?.ignored ?? []) : ''));
 
   /** Kept here, so that it lasts through a plan with no other trades. */
   protected readonly othersOpen = signal(false);
@@ -250,7 +254,7 @@ export class TripPage {
     if (!from || !to) return this.#service.showLink({});
     const { values, ignored } = readTripLink(from, to, new URLSearchParams(this.#link.queryParams));
     this.#service.showLink(values);
-    this.#ignored.set({ names: ignored, settings: this.#settings() });
+    this.#opened.set({ settings: this.#settings(), ignored });
     void this.load();
   }
 
