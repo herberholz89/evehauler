@@ -6,6 +6,7 @@ import type { PriceProblem, RoutePrices } from '../prices/price.service';
 import { formatIsk, formatNumber } from '../settings/amount';
 import { SettingsService } from '../settings/settings.service';
 import { Clock } from '../shell/clock';
+import { CargoHold, holdLayout } from './cargo-hold';
 import { HiddenTrades } from './hidden-trades';
 import { emptyAdvice, leftOutText, routeText, warningText } from './trip-advice';
 import { TripForm } from './trip-form';
@@ -15,7 +16,7 @@ const MINUTE_MS = 60_000;
 
 @Component({
   selector: 'app-trip-page',
-  imports: [HiddenTrades, TripForm, TripTable],
+  imports: [CargoHold, HiddenTrades, TripForm, TripTable],
   template: `
     <h1>What should I haul?</h1>
     <app-trip-form (plan)="load()" />
@@ -80,10 +81,17 @@ const MINUTE_MS = 60_000;
         }
 
         @if (shown.trip.load.length > 0) {
+          <app-cargo-hold
+            [lines]="shown.trip.load"
+            [cargoM3]="shown.settings.cargoM3"
+            (choose)="loadTable.reveal($event)"
+          />
           <app-trip-table
+            #loadTable
             name="The load"
             [lines]="shown.trip.load"
             [reasons]="noReasons"
+            [colours]="shown.colours"
             [source]="shown.prices.source"
             [destination]="shown.prices.destination"
             [settings]="shown.settings"
@@ -102,6 +110,7 @@ const MINUTE_MS = 60_000;
                 name="Other trades"
                 [lines]="shown.others"
                 [reasons]="shown.reasons"
+                [colours]="noColours"
                 [source]="shown.prices.source"
                 [destination]="shown.prices.destination"
                 [settings]="shown.settings"
@@ -134,6 +143,7 @@ export class TripPage {
   /** Kept here, so that it lasts through a plan with no other trades. */
   protected readonly othersOpen = signal(false);
   protected readonly noReasons = new Map<number, string>();
+  protected readonly noColours = new Map<number, number>();
   protected readonly number = formatNumber;
   protected readonly isk = formatIsk;
 
@@ -158,6 +168,9 @@ export class TripPage {
       trip,
       title: `${HUBS[source.hub].name} to ${HUBS[destination.hub].name}`,
       route: routeText(statics.routes[`${source.hub}-${destination.hub}`][all.route]),
+      colours: new Map(
+        holdLayout(trip.load, settings.cargoM3).boxes.map(({ line, colour }) => [line.item.typeId, colour]),
+      ),
       warnings: tripWarnings(trip).map(warningText),
       advice: isEmpty ? emptyAdvice(trip, source, destination, settings) : '',
       others: trip.others.map(({ line }) => line),

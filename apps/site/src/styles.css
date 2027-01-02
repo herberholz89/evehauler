@@ -48,6 +48,7 @@ app-root {
 /* Browsers treat elements they don't know as text, even with blocks inside. */
 app-trip-page,
 app-trip-form,
+app-cargo-hold,
 app-trip-table,
 app-item-panel,
 app-hidden-trades,
@@ -367,6 +368,145 @@ dt {
   overflow-wrap: anywhere;
 }
 
+/*
+ * Cargo hold. Each part grows with its volume, from a size that can still be tapped. Borders show only
+ * in the high contrast modes that take the colours away.
+ */
+
+.hold {
+  --smallest: max(24px, 1.5rem);
+  display: flex;
+  gap: 3px;
+  min-height: 9rem;
+  margin-bottom: 1.25rem;
+  padding: 4px;
+  overflow: hidden;
+  background: var(--ink);
+  border-radius: var(--radius);
+}
+
+.hold > * {
+  flex: 0 0 0;
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.25;
+  border: 1px solid transparent;
+  border-radius: 3px;
+}
+
+.hold button {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: var(--smallest);
+  min-height: var(--smallest);
+  padding: 0;
+  overflow: hidden;
+  text-align: left;
+}
+
+.hold button:hover {
+  filter: brightness(1.1);
+}
+
+/* Inside the box, as the hold is as dark as the outline. */
+.hold button:focus-visible {
+  outline-offset: -4px;
+}
+
+.hold span {
+  max-width: 100%;
+  padding-inline: 0.35rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.box-name {
+  display: -webkit-box;
+  flex: none;
+  margin-top: 0.35rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.box-volume {
+  flex: none;
+}
+
+/* These two are never too narrow for their longest word. */
+.hold p {
+  min-width: min-content;
+  padding: 0.35rem;
+}
+
+.hold .free {
+  align-self: center;
+  color: var(--sunken);
+  text-align: center;
+}
+
+.hold-0 {
+  background: #f2a93b;
+}
+
+.hold-1 {
+  background: #86bdea;
+}
+
+.hold-2 {
+  background: #9ccc86;
+}
+
+.hold-3 {
+  background: #f0917f;
+}
+
+.hold-4 {
+  background: #bba8ec;
+}
+
+.hold-5 {
+  background: #5fc5b9;
+}
+
+.hold-6 {
+  background: #e6d28c;
+}
+
+.hold-7 {
+  background: #e99fc6;
+}
+
+.hold-8 {
+  background: #c6d65c;
+}
+
+.hold-9 {
+  background: #c98f5e;
+}
+
+.hold-10 {
+  background: #92a7f0;
+}
+
+.hold-11 {
+  background: #f7c9a8;
+}
+
+.hold-small {
+  background: var(--sunken);
+}
+
+.load .square {
+  flex: none;
+  width: 0.85rem;
+  height: 0.85rem;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+}
+
 .load {
   width: 100%;
   border-collapse: collapse;
@@ -431,6 +571,7 @@ dt {
   width: 100%;
   font-weight: 600;
   overflow-wrap: anywhere;
+  scroll-margin-top: 1rem;
 }
 
 .load .item-name::before {
@@ -606,6 +747,41 @@ dt {
     grid-column: 1 / -1;
     min-height: 3rem;
     border-radius: 0 0 5px 5px;
+  }
+
+  .hold {
+    flex-direction: column;
+    min-height: calc(10rem + var(--parts) * (var(--smallest) + 3px));
+  }
+
+  .hold button {
+    flex-direction: row;
+    gap: 0;
+    align-items: center;
+  }
+
+  .box-name {
+    display: block;
+    flex: 0 1 auto;
+    margin: 0;
+    white-space: nowrap;
+  }
+
+  .box-volume {
+    margin-left: auto;
+    white-space: nowrap;
+  }
+
+  .hold p {
+    min-width: 0;
+    min-height: min-content;
+    padding-block: 0.2rem;
+    overflow-wrap: anywhere;
+  }
+
+  .hold .free {
+    align-self: stretch;
+    align-content: center;
   }
 
   .sort-by {

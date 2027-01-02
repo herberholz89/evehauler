@@ -36,7 +36,10 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T10:03:00Z') });
   await open();
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const text = (element: Element | null | undefined) => element?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 const all = (selector: string) => [...page.querySelectorAll<HTMLElement>(selector)];
@@ -536,6 +539,88 @@ test('warnings come between the totals and the load', async () => {
     "Widget is 66% of what you'll spend. If its price drops, much of your money is at risk.",
     "One buy order brings 48% of the profit. If it's filled before you arrive, you'll earn much less.",
   ]);
+});
+
+describe('cargo hold', () => {
+  const boxes = () => all('.hold button');
+  const box = (name: string) => boxes().find((button) => button.title.startsWith(name))!;
+  const row = (name: string) => all('.item-name').find((button) => text(button) === name)!;
+  const isOpen = (name: string) => row(name).getAttribute('aria-expanded') === 'true';
+  const colourOf = (element: Element | null) => /\bhold-\w+/.exec(element?.className ?? '')?.[0];
+
+  test('comes between the warnings and the load, with a named box for each item', async () => {
+    await enter("How I'll sell", 'now');
+    await plan();
+    const parts = [...page.querySelectorAll('.warning, .hold, app-trip-table')];
+    expect(parts.map((part) => part.className || 'load')).toEqual(['notice warning', 'notice warning', 'hold', 'load']);
+    await enter("How I'll sell", 'list');
+    expect(boxes().map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Gadget, 300 m³',
+      'Widget, 120 m³',
+      'Sprocket, 60 m³',
+    ]);
+    expect(text(page.querySelector('.hold .free'))).toBe('59,520 m³ free');
+  });
+  test('choosing a box opens its item, scrolls to it and moves the focus', async () => {
+    await plan();
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    box('Gadget').click();
+    await settle();
+    expect(isOpen('Gadget')).toBe(true);
+    expect(all('.panel')).toHaveLength(1);
+    expect(document.activeElement).toBe(row('Gadget'));
+    expect(scroll.mock.instances).toEqual([row('Gadget')]);
+    expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
+  });
+  test('choosing it again keeps it open', async () => {
+    await plan();
+    await click('Widget');
+    await click('Profit');
+    box('Widget').click();
+    await settle();
+    expect(isOpen('Widget')).toBe(true);
+    expect(document.activeElement).toBe(row('Widget'));
+    box('Widget').click();
+    await settle();
+    expect(isOpen('Widget')).toBe(true);
+  });
+  test('the page jumps instead of gliding for visitors who prefer less movement', async () => {
+    await plan();
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) => ({ matches: query === '(prefers-reduced-motion: reduce)' }) as MediaQueryList,
+    );
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    box('Gadget').click();
+    await settle();
+    expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' });
+  });
+  test('each row of the load has the colour of its box, hidden from screen readers', async () => {
+    const fake = new FakePrices();
+    for (let i = 1; i <= 27; i++) fake.add(100 + i, `Extra ${i}`);
+    fake.add(200, 'Contested', { updated24h: 10 });
+    await open(fake);
+    await enter('Shopping list length', '30');
+    await plan();
+    await toggle('Other trades');
+    const squares = all('.item-name .square');
+    expect(squares).toHaveLength(30);
+    expect(squares.every((square) => square.getAttribute('aria-hidden') === 'true')).toBe(true);
+    expect(boxes()).toHaveLength(19);
+    for (const button of boxes()) {
+      const name = button.title.split(',')[0]!;
+      expect(colourOf(button)).toMatch(/^hold-\d+$/);
+      expect(colourOf(row(name).querySelector('.square'))).toBe(colourOf(button));
+    }
+    const shared = squares.filter((square) => colourOf(square) === 'hold-small');
+    expect(shared).toHaveLength(11);
+    expect(colourOf(page.querySelector('.hold p'))).toBe('hold-small');
+  });
+  test('an empty load has no hold', async () => {
+    await enter('Budget', '1');
+    await plan();
+    expect(text(page.querySelector('.empty'))).not.toBe('');
+    expect(page.querySelector('.hold')).toBeNull();
+  });
 });
 
 describe('age of the prices', () => {

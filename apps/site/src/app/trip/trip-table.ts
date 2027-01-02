@@ -75,6 +75,9 @@ const FIRST_ROWS = 20;
                 [attr.aria-controls]="open().has(id) ? panelId : null"
                 (click)="toggle(id)"
               >
+                @if (colours().size > 0) {
+                  <span [class]="'square hold-' + (colours().get(id) ?? 'small')" aria-hidden="true"></span>
+                }
                 {{ line.item.name }}
               </button>
             </th>
@@ -117,6 +120,8 @@ export class TripTable {
   readonly lines = input.required<Line[]>();
   /** Why each item was left out, by type ID. Empty for the load. */
   readonly reasons = input.required<Map<number, string>>();
+  /** The colour of each item's box in the cargo hold, by type ID. Empty for other trades. */
+  readonly colours = input.required<Map<number, number>>();
   readonly source = input.required<HubFile>();
   readonly destination = input.required<HubFile>();
   readonly settings = input.required<TripSettings>();
@@ -165,6 +170,21 @@ export class TripTable {
       if (!next.delete(id)) next.add(id);
       return next;
     });
+  }
+
+  /** Opens an item, or keeps it open, and takes the visitor to it. */
+  reveal(typeId: number): void {
+    this.open.update((open) => new Set(open).add(typeId));
+    afterNextRender(
+      () => {
+        const row = this.shown().findIndex(({ item }) => item.typeId === typeId);
+        const button = this.#element.querySelectorAll<HTMLElement>('.item-name')[row];
+        const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+        button?.focus({ preventScroll: true });
+        button?.scrollIntoView({ block: 'start', behavior });
+      },
+      { injector: this.#injector },
+    );
   }
 
   /** The button goes away, so the focus moves to the first row it added. */

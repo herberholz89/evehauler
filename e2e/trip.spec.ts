@@ -75,7 +75,7 @@ test('plans a trip, sorts it, opens an item and changes the budget', async ({ pa
   await expect(itemNames(page).first()).toHaveText('Breacher Pod Launcher Operation');
 
   // Worked out by hand in fixtures/README.md.
-  await page.getByRole('button', { name: 'Cryostatic Estimator' }).click();
+  await page.getByRole('button', { name: 'Cryostatic Estimator', exact: true }).click();
   const panel = page.locator('.panel');
   await expect(panel).toContainText('12,257,677.50 ISK');
   await expect(panel).toContainText('-59,230,000.00 ISK');
@@ -113,7 +113,7 @@ test('everything works with only the keyboard', async ({ page }) => {
   }
   await expect(itemNames(page).first()).toHaveText('Breacher Pod Launcher Operation');
 
-  const item = page.getByRole('button', { name: 'Cryostatic Estimator' });
+  const item = page.getByRole('button', { name: 'Cryostatic Estimator', exact: true });
   await tabTo(page, item);
   await page.keyboard.press('Enter');
   await expect(item).toHaveAttribute('aria-expanded', 'true');
@@ -149,6 +149,26 @@ test('the start page, options, plan and an open item have no accessibility probl
   await expect(page.locator('.panel')).not.toContainText('Loading');
   await expectAccessible(page);
   await expectNoSidewaysScroll(page);
+});
+
+test('choosing a box in the cargo hold opens its item and moves the focus', async ({ page }) => {
+  await plan(page);
+  const box = page.getByRole('group', { name: 'Cargo hold' }).getByRole('button', { name: /^Cryostatic Estimator, / });
+  const item = page.getByRole('button', { name: 'Cryostatic Estimator', exact: true });
+  await expect(item).toHaveAttribute('aria-expanded', 'false');
+  await box.click();
+  await expect(item).toHaveAttribute('aria-expanded', 'true');
+  await expect(item).toBeFocused();
+  await expect(item).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.panel')).toContainText('12,257,677.50 ISK');
+  await expect(page.locator('.panel')).not.toContainText('Loading');
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+
+  await tabTo(page, box);
+  await page.keyboard.press('Enter');
+  await expect(item).toBeFocused();
+  await expect(item).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('sells right away, by the shortest route', async ({ page }) => {
