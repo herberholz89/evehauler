@@ -76,6 +76,29 @@ describe('competition', () => {
   });
 });
 
+describe('a lot of stock with low competition', () => {
+  const crowded = { typeId: 1, to: { nearStock: 1_200 } };
+  test('counts for half when prices are rarely updated', () => {
+    const goods = [crowded, { typeId: 2 }];
+    expect(loaded(plan(goods, { maxItems: 1 }))).toEqual([[2, 60]]);
+    expect(loaded(plan(goods, { maxItems: 1, updates: 'daily' }))).toEqual([[1, 60]]);
+    expect(loaded(plan(goods, { maxItems: 1, updates: 'often' }))).toEqual([[1, 60]]);
+  });
+  test('is still loaded, and the profit shown is not reduced', () => {
+    const trip = plan([crowded]);
+    expect(loaded(trip)).toEqual([[1, 60]]);
+    expect(trip.profit).toBeCloseTo(4_540);
+  });
+  test('makes no difference when selling to buy orders', () => {
+    const buy: BuyOrder[] = [[200, 60, 1]];
+    const goods = [
+      { typeId: 1, to: { nearStock: 1_200, buy } },
+      { typeId: 2, to: { buy } },
+    ];
+    expect(loaded(plan(goods, { maxItems: 1, sell: 'now' }))).toEqual([[1, 60]]);
+  });
+});
+
 test('ties go to the lower type ID', () => {
   expect(loaded(plan([{ typeId: 9 }, { typeId: 4 }], { maxItems: 1 }))).toEqual([[4, 60]]);
 });
@@ -84,7 +107,7 @@ test('hidden trades are listed by reason', () => {
   const trip = plan([
     { typeId: 1, to: { daysSold14: 2 } },
     { typeId: 2, to: { daysSold14: 2 } },
-    { typeId: 3, to: { nearStock: 9_999 } },
+    { typeId: 3, to: { nearStock: 9_999, updated24h: 3 } },
     { typeId: 4, from: { sell: [[500, 10]] } },
   ]);
   const ids = Object.fromEntries(

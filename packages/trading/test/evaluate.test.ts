@@ -95,8 +95,18 @@ describe('hidden trades', () => {
     expect(evaluate(item, source, undefined, settings)).toEqual(hidden('rarely-sells'));
   });
   test('too much stock ahead', () => {
-    expect(evaluate(item, source, { ...dest, nearStock: 501 }, settings)).toEqual(hidden('stock-ahead'));
-    expect(evaluate(item, source, { ...dest, nearStock: 500 }, settings).kind).toBe('candidate');
+    const contested = { ...dest, updated24h: 3 };
+    expect(evaluate(item, source, { ...contested, nearStock: 501 }, settings)).toEqual(hidden('stock-ahead'));
+    expect(evaluate(item, source, { ...contested, nearStock: 500 }, settings).kind).toBe('candidate');
+  });
+  test('a lot of stock is fine while competition is low', () => {
+    expect(candidate(source, { ...dest, nearStock: 1_200, updated24h: 2 })).toMatchObject({
+      limit: 60,
+      listedDays: 12,
+    });
+    // Nothing sells, so no amount of waiting helps.
+    const unsold = { ...dest, nearStock: 1_200, soldPerDay: 0 };
+    expect(evaluate(item, source, unsold, settings)).toEqual(hidden('too-slow'));
   });
   test("only profitable at today's high price", () => {
     const verdict = evaluate(item, { ...source, sell: [[185, 1000]] }, { ...dest, sell: [[390, 50]] }, settings);
@@ -114,7 +124,7 @@ describe('hidden trades', () => {
     expect(evaluate(item, { ...source, sell: [[175, 1000]] }, dest, settings)).toEqual(hidden('low-return'));
   });
   test('reasons are checked in the order of section 5.6', () => {
-    const bad = { ...dest, daysSold14: 1, nearStock: 9999, medianAverage: 1 };
+    const bad = { ...dest, daysSold14: 1, nearStock: 9999, updated24h: 5, medianAverage: 1 };
     expect(evaluate(item, source, bad, settings)).toEqual(hidden('rarely-sells'));
     expect(evaluate(item, source, { ...bad, daysSold14: 14 }, settings)).toEqual(hidden('stock-ahead'));
   });

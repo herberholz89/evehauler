@@ -1,8 +1,9 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { brokerFeeRate, HUB_IDS, HUBS, priceChangeFee } from '@evehauler/trading';
+import { brokerFeeRate, HUB_IDS, HUBS, isCrowded, priceChangeFee } from '@evehauler/trading';
 import type { HubFile, HubId, Line, TripSettings } from '@evehauler/trading';
 import { PriceService } from '../prices/price.service';
 import { formatDays, formatExact, formatIsk, formatNumber } from '../settings/amount';
+import { daysOfSales } from './trip-advice';
 
 @Component({
   selector: 'app-item-panel',
@@ -137,7 +138,11 @@ export class ItemPanel {
     const change = priceChangeFee(line.sales, line.sales, rate, skills.advancedBrokerRelations);
     return [
       ...facts,
-      { name: 'Expected time to sell', value: formatDays(line.daysToSell) },
+      { name: 'Listed near the cheapest price', value: daysOfSales(line.listedDays) },
+      {
+        name: 'Expected time to sell',
+        value: `${formatDays(line.daysToSell)}${isCrowded(line.listedDays) ? ' if you stay the cheapest' : ''}`,
+      },
       { name: 'One price change costs', value: formatIsk(change) },
     ];
   });

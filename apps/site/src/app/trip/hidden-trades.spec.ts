@@ -45,7 +45,7 @@ const listed = () => [...page.querySelectorAll('details li')].map(text);
 beforeEach(() => (fixture = undefined!));
 
 const rare = { daysSold14: 3 };
-const slow = { nearStock: 1_200 };
+const slow = { nearStock: 1_200, updated24h: 3 };
 
 test('each reason opens its own list', async () => {
   await show([
@@ -54,15 +54,15 @@ test('each reason opens its own list', async () => {
     ['Also rare', { ...rare, soldPerDay: 200 }],
   ]);
   expect(text(page.querySelector('h3'))).toBe('3 hidden');
-  expect(headings()).toEqual(['2 rarely sells', '1 too much stock is already on sale']);
+  expect(headings()).toEqual(['2 rarely sells', '1 too much stock and competition']);
   expect(listed()).toEqual([]);
   await toggle('1 too much');
-  expect(listed()).toEqual(['Crowded 12 days of sales listed near the cheapest price']);
+  expect(listed()).toEqual(['Crowded 12 days of sales listed near the cheapest price, 3 orders updated in 24 hours']);
   await toggle('2 rarely');
   expect(listed()).toEqual([
     'Also rare sold on 3 of the last 14 days',
     'Rare sold on 3 of the last 14 days',
-    'Crowded 12 days of sales listed near the cheapest price',
+    'Crowded 12 days of sales listed near the cheapest price, 3 orders updated in 24 hours',
   ]);
   await toggle('1 too much');
   expect(listed()).toHaveLength(2);
