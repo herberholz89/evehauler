@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { competitionOf, evaluate, payingOrders, plannedPrice, priceLine } from '../src/index.ts';
+import { bestSale, competitionOf, evaluate, payingOrders, plannedPrice, priceLine } from '../src/index.ts';
 import type { BuyOrder, Candidate, ItemPrices, TripSettings } from '../src/index.ts';
 import { dest, item, settings, source } from './samples.ts';
 
@@ -53,6 +53,24 @@ test('the planned price is the lower of the cheapest and the usual price', () =>
   expect(plannedPrice({ ...dest, sell: [[390, 50]] })).toBe(200);
   expect(plannedPrice({ ...dest, sell: [[180, 50]] })).toBe(180);
   expect(plannedPrice({ ...dest, sell: [] })).toBe(200);
+});
+
+test('the best sale is to an order that the units worth selling can fill', () => {
+  const now: TripSettings = { ...settings, sell: 'now' };
+  const buy: BuyOrder[] = [
+    [200, 1_000, 500],
+    [111, 50, 1],
+  ];
+  const best = (sell: ItemPrices['sell']) => bestSale({ ...source, sell }, { ...dest, buy }, now)?.[0];
+  expect(best([[100, 500]])).toBe(200);
+  expect(best([[100, 499]])).toBe(111);
+  // 200 leaves 185, so units at 190 are not worth selling to it.
+  const mixed: ItemPrices['sell'] = [
+    [100, 3],
+    [190, 1_000],
+  ];
+  expect(best(mixed)).toBe(111);
+  expect(best([[150, 10]])).toBeUndefined();
 });
 
 test('buy orders pay only if something is left after tax', () => {

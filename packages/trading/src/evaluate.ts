@@ -174,6 +174,18 @@ export function payingOrders(
   return destination?.buy.filter(([price]) => price * kept > cheapest) ?? [];
 }
 
+/** The highest buy order that enough units can be sold to without losing money on any. */
+export function bestSale(
+  source: ItemPrices,
+  destination: ItemPrices | undefined,
+  settings: TripSettings,
+): BuyOrder | undefined {
+  const kept = keptAfterFees(settings);
+  return payingOrders(source, destination, settings).find(
+    (order) => unitsSoldAtProfit([order], [unitsBelow(source.sell, order[0] * kept)], Infinity) > 0,
+  );
+}
+
 /** How many of the units on hand the orders take before the next one would lose money. */
 function unitsSoldAtProfit(buyers: BuyOrder[], worthSelling: number[], onHand: number): number {
   let units = 0;

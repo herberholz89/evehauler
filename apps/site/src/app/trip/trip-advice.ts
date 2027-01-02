@@ -1,8 +1,9 @@
 /** What the results say in words. */
 
-import { payingOrders, plannedPrice } from '@evehauler/trading';
+import { bestSale, evaluate, payingOrders, plannedPrice } from '@evehauler/trading';
 import type {
   HiddenReason,
+  HubFile,
   ItemPrices,
   LeftOutReason,
   Line,
@@ -83,7 +84,7 @@ export function hiddenDetail(
     case 'too-slow':
       return `${soldPerDay > 0 && soldPerDay < 0.01 ? 'under 0.01' : formatNumber(soldPerDay)} sold a day`;
     case 'low-return': {
-      const best = payingOrders(source, destination, settings)[0]?.[0];
+      const best = bestSale(source, destination, settings)?.[0];
       const sale = settings.sell === 'now' && best !== undefined ? best : plannedPrice(destination);
       const [buy, sell] = twoPrices(source.sell[0]?.[0] ?? 0, sale);
       return `buy at ${buy}, sell at ${sell}`;
@@ -96,7 +97,19 @@ export function hiddenDetail(
 }
 
 /** Names whichever of the visitor's own limits rules out the most trades. The first wins a tie. */
-export function emptyAdvice({ others, hidden }: Trip, { minReturn }: TripSettings): string {
+export function emptyAdvice(
+  { others, hidden }: Trip,
+  source: HubFile,
+  destination: HubFile,
+  settings: TripSettings,
+): string {
+  /** Only these are worth a change of settings. The rest would stay hidden. */
+  const shownWith = (reason: HiddenReason, change: Partial<TripSettings>) =>
+    hidden[reason].filter((item) => {
+      const here = source.items[item.typeId];
+      const there = destination.items[item.typeId];
+      return here && evaluate(item, here, there, { ...settings, ...change }).kind === 'candidate';
+    }).length;
   const leftOut = (reason: LeftOutReason) => others.filter((other) => other.reason === reason).map(({ line }) => line);
   const tooExpensive = leftOut('too-expensive');
   const tooBig = leftOut('too-big');
@@ -120,15 +133,14 @@ export function emptyAdvice({ others, hidden }: Trip, { minReturn }: TripSetting
         `Choose Daily or Often to see ${isOne ? 'it' : 'them'}.`,
     },
     {
-      // A minimum of 0 can't be lowered.
-      count: minReturn > 0 ? hidden['low-return'].length : 0,
+      count: shownWith('low-return', { minReturn: 0 }),
       text: (isOne, trades) =>
-        `${trades} ${isOne ? 'earns' : 'earn'} less than your minimum profit of ${formatNumber(minReturn * 100)}%. ` +
+        `${trades} ${isOne ? 'earns' : 'earn'} less than your minimum profit of ${formatNumber(settings.minReturn * 100)}%. ` +
         `Lower it to see ${isOne ? 'this one' : 'them'}.`,
     },
     {
       // Those that didn't fit are counted here for the same reason as in `leftOutText`.
-      count: hidden['minimum-too-high'].length + leftOut('did-not-fit').length,
+      count: shownWith('minimum-too-high', { cargoM3: Infinity, budgetIsk: Infinity }) + leftOut('did-not-fit').length,
       text: (isOne, trades) =>
         `${trades} ${isOne ? 'needs' : 'need'} more units than you can bring. More cargo space or budget may help.`,
     },

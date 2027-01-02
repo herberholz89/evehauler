@@ -159,7 +159,7 @@ export class TripPage {
       title: `${HUBS[source.hub].name} to ${HUBS[destination.hub].name}`,
       route: routeText(statics.routes[`${source.hub}-${destination.hub}`][all.route]),
       warnings: tripWarnings(trip).map(warningText),
-      advice: isEmpty ? emptyAdvice(trip, settings) : '',
+      advice: isEmpty ? emptyAdvice(trip, source, destination, settings) : '',
       others: trip.others.map(({ line }) => line),
       reasons: new Map(trip.others.map(({ line, reason }) => [line.item.typeId, leftOutText(reason, isEmpty)])),
     };

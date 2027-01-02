@@ -147,6 +147,23 @@ describe('the detail of a hidden item', () => {
     ];
     expect(detail('low-return', { buy }, {}, now)).toBe('buy at 100 ISK, sell at 110 ISK');
   });
+  test('low return leaves out buy orders that cannot be filled', () => {
+    const buy: ItemPrices['buy'] = [
+      [200, 1_000, 500],
+      [111, 50, 1],
+    ];
+    expect(detail('low-return', { buy }, { sell: [[100, 10]] }, { ...now, minReturn: 0.2 })).toBe(
+      'buy at 100 ISK, sell at 111 ISK',
+    );
+    // Enough are listed, but only 3 cost less than the best order pays.
+    const dearer: ItemPrices['sell'] = [
+      [100, 3],
+      [190, 1_000],
+    ];
+    expect(detail('low-return', { buy }, { sell: dearer }, { ...now, minReturn: 0.2 })).toBe(
+      'buy at 100 ISK, sell at 111 ISK',
+    );
+  });
   test('a minimum that is too high counts only orders that would pay', () => {
     const buy: ItemPrices['buy'] = [
       [150, 90_000, 50_000],
@@ -161,6 +178,7 @@ describe('advice for an empty plan', () => {
   interface Goods {
     volume?: number;
     price?: number;
+    listed?: number;
     there?: Partial<ItemPrices>;
   }
   const hub = (id: HubId, items: ItemPrices[]): HubFile => ({
@@ -173,33 +191,30 @@ describe('advice for an empty plan', () => {
   const advice = (goods: Goods[], change: Partial<TripSettings> = {}) => {
     const chosen = { ...settings, ...change };
     const items = goods.map(({ volume = 1 }, i) => ({ typeId: i + 1, name: `Item ${i}`, volume, buildable: false }));
-    const trip: Trip = planTrip(
-      items,
-      hub(
-        'jita',
-        goods.map(({ price = 100 }) => ({ ...source, sell: [[price, 1_000]] })),
-      ),
-      hub(
-        'dodixie',
-        goods.map(({ price = 100, there: changes }) => ({
-          ...there,
-          sell: [[2 * price, 50]],
-          usualPrice: 2 * price,
-          medianAverage: 2 * price,
-          ...changes,
-        })),
-      ),
-      chosen,
+    const from = hub(
+      'jita',
+      goods.map(({ price = 100, listed = 1_000 }) => ({ ...source, sell: [[price, listed]] })),
     );
+    const to = hub(
+      'dodixie',
+      goods.map(({ price = 100, there: changes }) => ({
+        ...there,
+        sell: [[2 * price, 50]],
+        usualPrice: 2 * price,
+        medianAverage: 2 * price,
+        ...changes,
+      })),
+    );
+    const trip: Trip = planTrip(items, from, to, chosen);
     expect(trip.load).toEqual([]);
-    return emptyAdvice(trip, chosen);
+    return emptyAdvice(trip, from, to, chosen);
   };
   const times = <T>(count: number, value: T): T[] => Array<T>(count).fill(value);
   const dear: Goods = { price: 5e6 };
   const big: Goods = { volume: 900 };
   const contested: Goods = { there: { updated24h: 10 } };
   const low: Goods = { price: 175, there: { sell: [[200, 50]], usualPrice: 200, medianAverage: 200 } };
-  const minimum: Goods = { there: { buy: [[200, 90_000, 50_000]] } };
+  const minimum: Goods = { volume: 2, listed: 100_000, there: { buy: [[200, 90_000, 50_000]] } };
   const limits = { budgetIsk: 1e6, cargoM3: 100 };
 
   test('a small budget', () => {
@@ -231,10 +246,14 @@ describe('advice for an empty plan', () => {
       '1 trade earns less than your minimum profit of 7%. Lower it to see this one.',
     );
   });
-  test('a minimum profit of 0 cannot be lowered, so it is never to blame', () => {
+  test('a minimum profit is not to blame for a trade that would stay hidden without one', () => {
     // One sells for 2 ISK more, but the smallest broker fee is 100 ISK.
     const fee: Goods = { price: 2, there: { soldPerDay: 1, nearStock: 0, sell: [] } };
     expect(advice([fee], { minReturn: 0 })).toContain('Nothing on this route');
+    expect(advice([fee])).toContain('Nothing on this route');
+    expect(advice([fee, fee, low])).toBe(
+      '1 trade earns less than your minimum profit of 10%. Lower it to see this one.',
+    );
   });
   test('buyers who want more than fits', () => {
     expect(advice(times(12, minimum), { sell: 'now' })).toBe(
@@ -243,6 +262,13 @@ describe('advice for an empty plan', () => {
     expect(advice([minimum], { sell: 'now' })).toBe(
       '1 trade needs more units than you can bring. More cargo space or budget may help.',
     );
+  });
+  test('more space or budget is not suggested when too few are on sale', () => {
+    const scarce: Goods = { listed: 10, there: { buy: [[200, 100, 50]] } };
+    expect(advice([scarce], { sell: 'now' })).toBe(
+      'Nothing on this route sells well enough right now. Try another pair of hubs.',
+    );
+    expect(advice([scarce, scarce, minimum], { sell: 'now' })).toContain('1 trade needs more units');
   });
   test('a trade that fits, but pays only in larger amounts, is not called too expensive', () => {
     // Five fit, and the smallest broker fee of 100 ISK takes all they earn.
