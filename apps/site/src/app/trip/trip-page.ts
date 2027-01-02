@@ -1,15 +1,20 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Location } from '@angular/common';
+import { afterNextRender, Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
+import { Title } from '@angular/platform-browser';
+import { ActivatedRoute } from '@angular/router';
 import { HUBS, planTrip, tripWarnings } from '@evehauler/trading';
-import type { TripSettings } from '@evehauler/trading';
+import type { HubId, TripSettings } from '@evehauler/trading';
 import { PriceError, PriceService } from '../prices/price.service';
 import type { PriceProblem, RoutePrices } from '../prices/price.service';
 import { formatIsk, formatNumber } from '../settings/amount';
 import { SettingsService } from '../settings/settings.service';
+import type { Settings } from '../settings/settings.service';
 import { Clock } from '../shell/clock';
 import { CargoHold, holdLayout } from './cargo-hold';
 import { HiddenTrades } from './hidden-trades';
 import { emptyAdvice, leftOutText, routeText, warningText } from './trip-advice';
 import { TripForm } from './trip-form';
+import { ignoredText, readTripLink, tripLink, tripTitle } from './trip-link';
 import { TripTable } from './trip-table';
 
 const MINUTE_MS = 60_000;
@@ -22,6 +27,10 @@ const MINUTE_MS = 60_000;
     <app-trip-form (plan)="load()" />
 
     <p class="unseen" role="status">{{ announcement() }}</p>
+
+    @if (linkProblem(); as text) {
+      <p class="notice link-problem" role="status">{{ text }}</p>
+    }
 
     @if (problem(); as kind) {
       <div class="notice" role="alert">
@@ -132,13 +141,30 @@ const MINUTE_MS = 60_000;
 export class TripPage {
   readonly #prices = inject(PriceService);
   readonly #clock = inject(Clock);
-  readonly #settings = inject(SettingsService).settings;
+  readonly #service = inject(SettingsService);
+  readonly #settings = this.#service.settings;
+  readonly #location = inject(Location);
+  readonly #title = inject(Title);
+  readonly #link = inject(ActivatedRoute).snapshot;
 
   /** What the results are made from. It stays in place until newer prices have arrived. */
   readonly #loaded = signal<RoutePrices | null>(null);
   protected readonly loading = signal(false);
   protected readonly problem = signal<PriceProblem | null>(null);
   #latestLoad = 0;
+  /** What the latest load was for. */
+  #asked = '';
+  readonly #needed = computed(() => {
+    const { from, to, sell } = this.#settings();
+    return `${from}-${to}-${sell}`;
+  });
+
+  /** Only said until the visitor changes something, because the usual value may be gone after that. */
+  readonly #ignored = signal<{ names: string[]; settings: Settings } | null>(null);
+  protected readonly linkProblem = computed(() => {
+    const ignored = this.#ignored();
+    return ignored?.settings === this.#settings() ? ignoredText(ignored.names) : '';
+  });
 
   /** Kept here, so that it lasts through a plan with no other trades. */
   protected readonly othersOpen = signal(false);
@@ -197,20 +223,41 @@ export class TripPage {
   });
 
   constructor() {
-    const needed = computed(() => `${this.#settings().from}-${this.#settings().to}-${this.#settings().sell}`);
-    let previous = untracked(needed);
+    // Waits for the first draw, because that has to match the prepared page.
+    afterNextRender(() => this.#open());
+    // An answer that arrives after the page is left must not change the age in the header.
+    inject(DestroyRef).onDestroy(() => this.#latestLoad++);
     effect(() => {
-      const current = needed();
-      if (current === previous) return;
-      previous = current;
+      if (this.#needed() === this.#asked) return;
       // Before the first plan, choosing hubs or how to sell downloads nothing.
       if (untracked(() => this.#loaded() || this.loading() || this.problem())) void untracked(() => this.load());
     });
+    // The address follows the plan on screen. The router isn't told, because it would start a new page.
+    effect(() => {
+      const shown = this.result();
+      if (!shown) return;
+      const { from, to } = shown.settings;
+      const { path, query } = tripLink({ ...shown.settings, route: this.#settings().route });
+      this.#location.replaceState(path, query);
+      this.#title.setTitle(tripTitle(from, to));
+    });
+  }
+
+  /** Shows and plans the trip in the address, if there is one. Otherwise shows the visitor's own settings. */
+  #open(): void {
+    // The route checks that these are two different hubs.
+    const { from, to } = this.#link.params as { from?: HubId; to?: HubId };
+    if (!from || !to) return this.#service.showLink({});
+    const { values, ignored } = readTripLink(from, to, new URLSearchParams(this.#link.queryParams));
+    this.#service.showLink(values);
+    this.#ignored.set({ names: ignored, settings: this.#settings() });
+    void this.load();
   }
 
   protected async load(): Promise<void> {
     const load = ++this.#latestLoad;
     const { from, to, sell } = this.#settings();
+    this.#asked = this.#needed();
     this.loading.set(true);
     try {
       const prices = await this.#prices.load(from, to, sell);

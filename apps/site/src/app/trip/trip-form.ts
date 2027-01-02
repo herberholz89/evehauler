@@ -1,13 +1,14 @@
-import { Component, computed, ElementRef, inject, output, signal, viewChild } from '@angular/core';
+import { Component, computed, ElementRef, inject, linkedSignal, output, signal, viewChild } from '@angular/core';
 import { HUB_IDS, HUBS } from '@evehauler/trading';
 import type { HubId, Skills, Standings, TripSettings } from '@evehauler/trading';
-import { amountText, formatNumber, parseAmount } from '../settings/amount';
+import { amountText, formatNumber, parseAmount, parseNumber } from '../settings/amount';
 import {
   HIGHEST_RETURN,
-  isMaxItems,
-  isMinReturn,
   isStanding,
+  minReturnText,
   MOST_ITEMS,
+  parseMaxItems,
+  parseMinReturn,
   SettingsService,
 } from '../settings/settings.service';
 import type { Settings } from '../settings/settings.service';
@@ -232,9 +233,14 @@ export class TripForm {
     { key: 'advancedBrokerRelations', name: 'Advanced Broker Relations' },
   ];
 
-  /** Choices on screen. They reach the settings only while the two hubs differ. */
-  protected readonly from = signal<HubId>(this.settings().from);
-  protected readonly to = signal<HubId>(this.settings().to);
+  readonly #chosenFrom = computed(() => this.settings().from);
+  readonly #chosenTo = computed(() => this.settings().to);
+  /**
+   * Choices on screen. They reach the settings only while the two hubs differ. They start again only
+   * when the hubs in the settings change, so that typing elsewhere doesn't undo a choice.
+   */
+  protected readonly from = linkedSignal<HubId>(() => this.#chosenFrom());
+  protected readonly to = linkedSignal<HubId>(() => this.#chosenTo());
   protected readonly sameHub = computed(() => this.from() === this.to());
   protected readonly destination = computed(() => HUBS[this.settings().to].name);
 
@@ -308,20 +314,16 @@ export class TripForm {
     if (field === 'cargo') return formatNumber(cargoM3);
     if (field === 'budget') return amountText(budgetIsk);
     if (field === 'maxItems') return String(maxItems);
-    // Avoids 0.07 becoming 7.000000000000001.
-    if (field === 'minReturn') return String(Number((minReturn * 100).toFixed(6)));
+    if (field === 'minReturn') return minReturnText(minReturn);
     return String(standings[to][field]);
   }
 
   /** The value to save, or null if the text isn't a good one. */
   #read(field: TextField, text: string): number | null {
     if (field === 'cargo' || field === 'budget') return parseAmount(text);
-    // A minus sign copied from the game or a document may not be a plain hyphen.
-    const plain = text.trim().replace(/^[−–]/, '-');
-    if (!/^[+-]?\d+(\.\d+)?$/.test(plain)) return null;
-    const value = Number(plain);
-    if (field === 'maxItems') return isMaxItems(value) ? value : null;
-    if (field === 'minReturn') return isMinReturn(value / 100) ? value / 100 : null;
-    return isStanding(value) ? value : null;
+    if (field === 'maxItems') return parseMaxItems(text);
+    if (field === 'minReturn') return parseMinReturn(text);
+    const value = parseNumber(text);
+    return value !== null && isStanding(value) ? value : null;
   }
 }

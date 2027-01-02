@@ -41,7 +41,11 @@ import { SITE_NAME } from '../site';
       </p>
 
       <h2>Your settings</h2>
-      <p>Your settings, skills and standings are kept only in this browser. They are never sent anywhere.</p>
+      <p>Your skills and standings are kept only in this browser. They are never sent anywhere.</p>
+      <p>
+        Your trip settings are kept in this browser too. They are also in the address of each plan, so anyone you give
+        that link to can see them.
+      </p>
 
       <h2>Legal</h2>
       <p>

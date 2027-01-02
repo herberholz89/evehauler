@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { DEFAULT_SETTINGS, SettingsService, STORAGE_KEY } from './settings.service';
+import type { Settings } from './settings.service';
 
 beforeEach(() => localStorage.clear());
 const open = () => {
@@ -88,4 +89,62 @@ test('a browser that refuses storage still works', () => {
   service.change({ maxItems: 3 });
   expect(service.settings().maxItems).toBe(3);
   spy.mockRestore();
+});
+
+describe('a link', () => {
+  const saved = () => JSON.parse(localStorage.getItem(STORAGE_KEY)!) as Settings;
+
+  test('changes what is on screen without saving it', () => {
+    const service = open();
+    service.change({ cargoM3: 5_000, skills: { ...DEFAULT_SETTINGS.skills, accounting: 5 } });
+    service.showLink({ from: 'hek', to: 'rens', budgetIsk: 1e6 });
+    expect(service.settings()).toMatchObject({
+      from: 'hek',
+      to: 'rens',
+      budgetIsk: 1e6,
+      cargoM3: 5_000,
+      skills: { accounting: 5 },
+    });
+    expect(saved()).toMatchObject({ from: 'jita', to: 'dodixie', budgetIsk: 2e9, cargoM3: 5_000 });
+    expect(open().settings()).toEqual(saved());
+  });
+  test('leaves nothing behind for the next one', () => {
+    const service = open();
+    service.showLink({ budgetIsk: 1e6 });
+    service.showLink({ cargoM3: 5 });
+    expect(service.settings()).toEqual({ ...DEFAULT_SETTINGS, cargoM3: 5 });
+    service.showLink({});
+    expect(service.settings()).toEqual(DEFAULT_SETTINGS);
+  });
+  test('keeps its other values on screen when one is changed, and only that one is saved', () => {
+    const service = open();
+    service.showLink({ from: 'hek', budgetIsk: 1e6 });
+    service.change({ cargoM3: 5_000 });
+    service.changeStandings('rens', { faction: 3 });
+    expect(service.settings()).toMatchObject({ from: 'hek', budgetIsk: 1e6, cargoM3: 5_000 });
+    expect(saved()).toEqual({
+      ...DEFAULT_SETTINGS,
+      cargoM3: 5_000,
+      standings: { ...DEFAULT_SETTINGS.standings, rens: { faction: 3, corporation: 0 } },
+    });
+  });
+  test('does not undo what was saved in another tab since', () => {
+    const service = open();
+    service.showLink({ from: 'hek' });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, budgetIsk: 5e8 }));
+    service.change({ cargoM3: 5_000 });
+    expect(saved()).toEqual({ ...DEFAULT_SETTINGS, budgetIsk: 5e8, cargoM3: 5_000 });
+  });
+  test('does not lose earlier changes in a browser that refuses storage', () => {
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const service = open();
+    service.change({ maxItems: 3 });
+    service.change({ cargoM3: 5_000 });
+    service.showLink({ maxItems: 7 });
+    service.showLink({});
+    expect(service.settings()).toEqual({ ...DEFAULT_SETTINGS, maxItems: 3, cargoM3: 5_000 });
+    spy.mockRestore();
+  });
 });

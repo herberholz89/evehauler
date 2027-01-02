@@ -1,27 +1,35 @@
+import { Location } from '@angular/common';
 import { TestBed } from '@angular/core/testing';
 import type { ComponentFixture } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { Router } from '@angular/router';
 import type { StaticFile } from '@evehauler/trading';
 import { FakePrices } from '../../testing/market';
 import { App } from '../app';
-import { routes } from '../app.routes';
+import { provideSiteRouter } from '../app.routes';
 import { PRICE_FETCH } from '../prices/price.service';
+import { STORAGE_KEY } from '../settings/settings.service';
+import type { Settings } from '../settings/settings.service';
 
 let prices: FakePrices;
 let fixture: ComponentFixture<App>;
 let page: HTMLElement;
 
-async function open(fake = new FakePrices()) {
+async function open(fake = new FakePrices(), address = '/') {
   prices = fake;
   if (page) page.remove();
   TestBed.resetTestingModule();
   TestBed.configureTestingModule({
-    providers: [provideRouter(routes), { provide: PRICE_FETCH, useValue: prices.fetch }],
+    providers: [provideSiteRouter(), { provide: PRICE_FETCH, useValue: prices.fetch }],
   });
   fixture = TestBed.createComponent(App);
   page = fixture.nativeElement as HTMLElement;
   document.body.append(page); // forms only submit from a page that is in the document
-  await TestBed.inject(Router).navigateByUrl('/');
+  TestBed.inject(Router).setUpLocationChangeListener(); // the site's own start does this, for the Back button
+  await visit(address);
+}
+/** Opens an address inside the site, as a link does. */
+async function visit(address: string) {
+  await TestBed.inject(Router).navigateByUrl(address);
   await settle();
 }
 /** Lets downloads finish and the page catch up. */
@@ -701,6 +709,7 @@ test('the About page names the sources and says the site is unofficial', async (
   expect(about).toContain('ESI');
   expect(about).toContain('trademark');
   expect(about).toContain('sell right away');
+  expect(about).toContain('in the address of each plan');
 });
 
 test('a screen reader hears one item as one item', async () => {
@@ -708,4 +717,229 @@ test('a screen reader hears one item as one item', async () => {
   await plan();
   expect(items()).toHaveLength(1);
   expect(text(page.querySelector('[role="status"]'))).toContain(': 1 item, ');
+});
+
+describe('links to a trip', () => {
+  const LINK = '/haul/jita/hek?cargo=5000&budget=1000000000&sell=now&updates=daily&items=5&return=7&route=short';
+  const PLAIN =
+    '/haul/jita/dodixie?cargo=60000&budget=2000000000&sell=list&updates=rarely&items=10&return=10&route=safe';
+  const address = () => TestBed.inject(Location).path();
+  const heading = () => text(page.querySelector('.results h2'));
+  const form = () =>
+    ['From', 'To', 'Cargo space', 'Budget', "How I'll sell", 'Shopping list length', 'Minimum profit', 'Route'].map(
+      (label) => field(label).value,
+    );
+  const saved = () => JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Settings | null;
+  const message = () => text(page.querySelector('.link-problem'));
+  const downloads = (file: string) => prices.requests.filter((key) => key === file).length;
+  async function follow(label: string) {
+    const link = all('a').find((element) => text(element) === label);
+    if (!link) throw new Error(`No link called ${label}`);
+    link.click();
+    await settle();
+  }
+  async function goBack() {
+    TestBed.inject(Location).back();
+    await settle();
+  }
+
+  test('opening one fills in the form and plans the trip once, without a click', async () => {
+    await open(new FakePrices(), LINK);
+    expect(form()).toEqual(['jita', 'hek', '5,000', '1B', 'now', '5', '7', 'shortest']);
+    expect(heading()).toBe('Jita to Hek');
+    expect(total('Selling')).toBe('Sold to buy orders');
+    expect(total('Route')).toContain('12 jumps');
+    expect(downloads('index.json')).toBe(1);
+    expect(message()).toBe('');
+  });
+  test('values it leaves out come from the visitor', async () => {
+    await enter('Budget', '500M');
+    await enter('Accounting', '5');
+    await open(new FakePrices(), '/haul/jita/hek?cargo=120');
+    expect([field('To').value, field('Cargo space').value, field('Budget').value]).toEqual(['hek', '120', '500M']);
+    expect(field('Accounting').value).toBe('5');
+    expect(total('Space used')).toContain('of 120 m³');
+  });
+  test('a bad value is named but never repeated, and the default is used instead', async () => {
+    await enter('Budget', '500M');
+    await open(new FakePrices(), `/haul/jita/hek?budget=${encodeURIComponent('<img src=x>')}`);
+    expect(message()).toBe("This link had a budget that can't be used, so the usual one is shown.");
+    expect(field('Budget').value).toBe('2B');
+    expect(items()).toHaveLength(3);
+    expect(page.innerHTML).not.toContain('src=x');
+    expect(address()).toContain('budget=2000000000');
+    // Once the visitor changes something, the usual one may no longer be what is shown.
+    await enter('Budget', '1B');
+    expect(message()).toBe('');
+  });
+  test('several bad values are named together', async () => {
+    await open(new FakePrices(), '/haul/jita/hek?budget=lots&cargo=0&return=10%');
+    expect(message()).toBe(
+      "This link had a cargo space, a budget and a minimum profit that can't be used, so the usual ones are shown.",
+    );
+    expect(heading()).toBe('Jita to Hek');
+  });
+  test('looking at one leaves the saved settings alone', async () => {
+    await enter('Budget', '500M');
+    const before = saved();
+    await open(new FakePrices(), LINK);
+    expect(saved()).toEqual(before);
+    await follow('Trip planner');
+    expect(form()).toEqual(['jita', 'dodixie', '60,000', '500M', 'list', '10', '10', 'highSec']);
+    expect(heading()).toBe('');
+    expect(address()).toBe('');
+    await visit(LINK);
+    await follow('About');
+    await visit('/');
+    expect(field('Budget').value).toBe('500M');
+    expect(saved()).toEqual(before);
+  });
+  test('changing the cargo space there saves the cargo space only', async () => {
+    await enter('Budget', '500M');
+    const before = saved();
+    await open(new FakePrices(), LINK);
+    await enter('Cargo space', '120');
+    expect(saved()).toEqual({ ...before, cargoM3: 120 });
+    expect(field('Budget').value).toBe('1B');
+  });
+  test('the address follows the plan, and adds no steps to the Back button', async () => {
+    const steps = vi.spyOn(TestBed.inject(Location), 'go');
+    await enter('Cargo space', '120');
+    expect(address()).toBe('');
+    await enter('Cargo space', '60,000');
+    await plan();
+    expect(address()).toBe(PLAIN);
+    expect(document.title).toBe('Jita to Dodixie trip planner – EVE Hauler');
+    await enter('Cargo space', '120.5');
+    await enter('Route', 'shortest');
+    await enter('To', 'hek');
+    expect(address()).toBe(
+      '/haul/jita/hek?cargo=120.5&budget=2000000000&sell=list&updates=rarely&items=10&return=10&route=short',
+    );
+    expect(document.title).toBe('Jita to Hek trip planner – EVE Hauler');
+    expect(steps).not.toHaveBeenCalled();
+  });
+  test('the address ignores half-typed and failed changes', async () => {
+    await open(new FakePrices(), PLAIN);
+    await enter('Budget', 'lots');
+    await enter('To', 'jita');
+    expect(address()).toBe(PLAIN);
+    prices.down = true;
+    await enter('To', 'hek');
+    await enter("How I'll sell", 'now');
+    expect(heading()).toBe('Jita to Dodixie');
+    expect(address()).toBe(PLAIN);
+    prices.down = false;
+    await click('Try again');
+    expect(address()).toBe(PLAIN.replace('dodixie', 'hek').replace('list', 'now'));
+  });
+  test('the address keeps only what a link may hold', async () => {
+    await enter('Accounting', '5');
+    await open(new FakePrices(), '/haul/jita/dodixie?skills=5&utm_source=x#there');
+    expect(TestBed.inject(Location).path(true)).toBe(PLAIN);
+  });
+  test('when prices cannot be loaded, trying again plans the linked trip', async () => {
+    const fake = new FakePrices();
+    fake.down = true;
+    await open(fake, LINK);
+    expect(text(page.querySelector('[role=alert]'))).toContain("Prices can't be loaded");
+    expect(address()).toBe(LINK);
+    prices.down = false;
+    await click('Try again');
+    expect(heading()).toBe('Jita to Hek');
+  });
+  test('changing hubs there keeps the page, the focus and the open lists, and downloads one hub', async () => {
+    await open(new FakePrices(), PLAIN);
+    const shown = page.querySelector('app-trip-page');
+    await toggle('Selling and route options');
+    await toggle('1 rarely sells');
+    field('To').focus();
+    prices.requests = [];
+    await enter('To', 'hek');
+    expect(heading()).toBe('Jita to Hek');
+    expect(page.querySelector('app-trip-page')).toBe(shown);
+    expect(document.activeElement).toBe(field('To'));
+    expect(page.querySelector('details')!.open).toBe(true);
+    expect(text(page.querySelector('.hidden-trades'))).toContain('Dust collector');
+    expect(prices.requests).toEqual(['index.json', prices.index.hubs.hek!.file]);
+  });
+  test('"Trip planner" starts again after a plan, and Back returns to it', async () => {
+    await enter('Cargo space', '120');
+    await plan();
+    const planned = address();
+    await follow('Trip planner');
+    expect(address()).toBe('');
+    expect(heading()).toBe('');
+    expect(document.title).toBe('Trip planner – EVE Hauler');
+    expect(field('Cargo space').value).toBe('120');
+    await goBack();
+    expect(address()).toBe(planned);
+    expect(heading()).toBe('Jita to Dodixie');
+  });
+  test('going back from About shows the plan that was there', async () => {
+    await open(new FakePrices(), LINK);
+    await enter('Cargo space', '120');
+    await enter('To', 'rens');
+    const [planned, before] = [address(), form()];
+    await follow('About');
+    await goBack();
+    expect(address()).toBe(planned);
+    expect(form()).toEqual(before);
+    expect(heading()).toBe('Jita to Rens');
+  });
+  test('a second link to the same hubs replaces the first, even the same one after a change', async () => {
+    await open(new FakePrices(), PLAIN);
+    await enter('Budget', 'lots');
+    await visit(PLAIN.replace('60000', '120'));
+    expect([field('Cargo space').value, field('Budget').value]).toEqual(['120', '2B']);
+    expect(total('Space used')).toContain('of 120 m³');
+    await enter('Cargo space', '5,000');
+    await visit(PLAIN.replace('60000', '120'));
+    expect(total('Space used')).toContain('of 120 m³');
+    expect(address()).toContain('cargo=120&');
+  });
+  test('a slow answer for a page that was left changes nothing', async () => {
+    const fake = new FakePrices({ hek: '2026-12-24T09:00:00.000Z' });
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { fetch } = fake;
+    const slow = fake.index.hubs.hek!.file;
+    Object.assign(fake, { fetch: async (key: string) => (key === slow && (await gate), fetch(key)) });
+    await open(fake, '/haul/jita/hek');
+    await visit(PLAIN);
+    release();
+    await settle();
+    expect(address()).toBe(PLAIN);
+    expect(text(page.querySelector('header .age'))).toBe('Prices 3 min old');
+  });
+  test('the same hub twice stays on screen while something else is changed', async () => {
+    await enter('To', 'jita');
+    await enter('Cargo space', '120');
+    expect(field('To').value).toBe('jita');
+    expect(errorFor('To')).toContain('Choose two different hubs');
+  });
+  test.each([
+    '/haul/jita/jita',
+    '/haul/jita/perimeter',
+    '/haul/jita/hek;to=perimeter',
+    '/haul/jita',
+    '/haul/jita/hek/rens',
+  ])('%s is not a page', async (wrong) => {
+    await open(new FakePrices(), wrong);
+    expect(text(page.querySelector('h1'))).toBe('Page not found');
+    expect(document.title).toBe('Page not found – EVE Hauler');
+    expect(page.querySelector('header [aria-current]')).toBeNull();
+    expect(prices.requests).toEqual([]);
+  });
+  test('the title names the hubs, and "Trip planner" is the current page', async () => {
+    const current = () => all('header [aria-current="page"]').map(text);
+    expect(current()).toEqual(['Trip planner']);
+    const fake = new FakePrices();
+    fake.down = true;
+    await open(fake, '/haul/jita/hek');
+    expect(document.title).toBe('Jita to Hek trip planner – EVE Hauler');
+    expect(current()).toEqual(['Trip planner']);
+    await follow('About');
+    expect(current()).toEqual(['About']);
+  });
 });

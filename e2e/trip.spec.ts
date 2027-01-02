@@ -265,3 +265,93 @@ test('the other pages have no accessibility problems', async ({ page }) => {
   expect(missing?.status()).toBe(404);
   await expectAccessible(page);
 });
+
+test.describe('a link to a trip', () => {
+  const TRIP = '/haul/amarr/hek?cargo=60000&budget=2000000000&sell=now&updates=rarely&items=10&return=10&route=short';
+  const heading = (page: Page) => page.locator('#results-title');
+
+  test('opens without a redirect and plans its trip', async ({ page }) => {
+    const warnings: string[] = [];
+    page.on('console', (message) => warnings.push(message.text()));
+    const downloads: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/prices/')) downloads.push(request.url());
+    });
+    const response = await page.goto(TRIP);
+    expect(response?.status()).toBe(200);
+    expect(response?.request().redirectedFrom()).toBeNull();
+    await expect(heading(page)).toHaveText('Amarr to Hek');
+    await expect(page.getByText('Sold to buy orders')).toBeVisible();
+    await expect(page.getByText('15 jumps, through low-sec (lowest 0.2)')).toBeVisible();
+    await expect(page).toHaveTitle('Amarr to Hek trip planner – EVE Hauler');
+    await expect(page.getByRole('link', { name: 'Trip planner' })).toHaveAttribute('aria-current', 'page');
+    expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(TRIP);
+    expect(downloads.filter((url) => url.endsWith('/index.json'))).toHaveLength(1);
+    expect(warnings).toEqual([]);
+    await expectAccessible(page);
+    await expectNoSidewaysScroll(page);
+  });
+
+  test('is made by planning, and comes back after visiting About', async ({ page }) => {
+    await page.goto('/');
+    const steps = await page.evaluate(() => history.length);
+    await expect(page.getByRole('button', { name: 'Plan trip' })).toBeVisible();
+    expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe('/');
+    await page.getByRole('button', { name: 'Plan trip' }).click();
+    await expect(heading(page)).toHaveText('Jita to Dodixie');
+    await page.getByLabel('To', { exact: true }).focus();
+    await page.getByLabel('To', { exact: true }).selectOption('Rens');
+    await expect(heading(page)).toHaveText('Jita to Rens');
+    await expect(page.getByLabel('To', { exact: true })).toBeFocused();
+    await page.getByLabel('Budget, ISK').fill('200M');
+    await expect(page).toHaveURL(/\/haul\/jita\/rens\?cargo=60000&budget=200000000&sell=list&/);
+    expect(await page.evaluate(() => history.length)).toBe(steps);
+    const profit = await profitOf(page).textContent();
+
+    await page.getByRole('link', { name: 'About', exact: true }).click();
+    await expect(page).toHaveTitle(/About/);
+    await page.goBack();
+    await expect(heading(page)).toHaveText('Jita to Rens');
+    await expect(page.getByLabel('Budget, ISK')).toHaveValue('200M');
+    await expect(profitOf(page)).toHaveText(profit ?? '');
+
+    await page.getByRole('link', { name: 'Trip planner' }).click();
+    await expect(page).toHaveURL('/');
+    await expect(heading(page)).toHaveCount(0);
+  });
+
+  test('leaves the saved settings alone', async ({ page }) => {
+    await page.goto('/');
+    await page.getByLabel('Budget, ISK').fill('500M');
+    await page.goto(TRIP);
+    await expect(page.getByLabel('Budget, ISK')).toHaveValue('2B');
+    await page.goto('/');
+    await expect(page.getByLabel('Budget, ISK')).toHaveValue('500M');
+    await expect(page.getByLabel('From')).toHaveValue('jita');
+  });
+
+  test('with a harmful or broken value shows the usual one and says so', async ({ page }) => {
+    let dialogs = 0;
+    page.on('dialog', (dialog) => {
+      dialogs++;
+      return dialog.dismiss();
+    });
+    await page.goto('/haul/jita/dodixie?budget=<img src=x onerror=alert(1)>&return=10%');
+    await expect(
+      page.getByText("This link had a budget and a minimum profit that can't be used, so the usual ones are shown."),
+    ).toBeVisible();
+    await expect(page.locator('.totals')).toBeVisible();
+    await expect(page.getByLabel('Budget, ISK')).toHaveValue('2B');
+    await expect(page.locator('img')).toHaveCount(0);
+    expect(dialogs).toBe(0);
+    await expect(page).toHaveURL(/budget=2000000000&.*&return=10&/);
+    await expectAccessible(page);
+    await expectNoSidewaysScroll(page);
+  });
+
+  test('to a hub that does not exist is not found', async ({ page }) => {
+    const response = await page.goto('/haul/jita/perimeter');
+    expect(response?.status()).toBe(404);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
+  });
+});

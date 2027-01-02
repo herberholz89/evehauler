@@ -2,6 +2,7 @@ import { inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { HUB_IDS } from '@evehauler/trading';
 import type { HubId, Skills, Standings, TripSettings } from '@evehauler/trading';
+import { formatPlain, parseNumber } from './amount';
 
 /** What a visitor has chosen. Standings are kept for every hub, because each belongs to someone else. */
 export type Settings = Omit<TripSettings, 'standings'> & {
@@ -9,6 +10,12 @@ export type Settings = Omit<TripSettings, 'standings'> & {
   /** Changes only the description of the route, never the plan. */
   route: 'highSec' | 'shortest';
 };
+
+/** What a link to a trip can hold. Skills and standings are personal, so they are never in one. */
+export type LinkSettings = Pick<
+  Settings,
+  'from' | 'to' | 'cargoM3' | 'budgetIsk' | 'sell' | 'updates' | 'maxItems' | 'minReturn' | 'route'
+>;
 
 export const STORAGE_KEY = 'evehauler-settings';
 export const MOST_ITEMS = 50;
@@ -39,12 +46,21 @@ export const DEFAULT_SETTINGS: Settings = {
 @Injectable({ providedIn: 'root' })
 export class SettingsService {
   readonly #inBrowser = isPlatformBrowser(inject(PLATFORM_ID));
+  /** What the browser refused to store. It lasts until the page is closed. */
+  #unsaved: Settings | null = null;
+  /** What is on screen. After opening a link, this differs from what is saved. */
   readonly #settings = signal<Settings>(this.#read());
   readonly settings = this.#settings.asReadonly();
 
+  /** Saves only what has changed, so that the rest of a link isn't saved with it. */
   change(change: Partial<Settings>): void {
     this.#settings.update((settings) => ({ ...settings, ...change }));
-    this.#save();
+    this.#save({ ...this.#read(), ...change });
+  }
+
+  /** Shows a link's values, and the visitor's own for the rest, without saving them. */
+  showLink(values: Partial<LinkSettings>): void {
+    this.#settings.set({ ...this.#read(), ...values });
   }
 
   changeStandings(hub: HubId, change: Partial<Standings>): void {
@@ -54,6 +70,7 @@ export class SettingsService {
 
   #read(): Settings {
     if (!this.#inBrowser) return DEFAULT_SETTINGS;
+    if (this.#unsaved) return this.#unsaved;
     try {
       return checked(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'));
     } catch {
@@ -61,21 +78,39 @@ export class SettingsService {
     }
   }
 
-  #save(): void {
+  #save(settings: Settings): void {
     if (!this.#inBrowser) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.#settings()));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+      this.#unsaved = null;
     } catch {
       // Private windows can refuse storage. The settings still work until the page is closed.
+      this.#unsaved = settings;
     }
   }
 }
 
-export const isMaxItems = (value: number) => Number.isInteger(value) && value >= 1 && value <= MOST_ITEMS;
-export const isMinReturn = (value: number) => value >= 0 && value <= HIGHEST_RETURN;
+const isMaxItems = (value: number) => Number.isInteger(value) && value >= 1 && value <= MOST_ITEMS;
+const isMinReturn = (value: number) => value >= 0 && value <= HIGHEST_RETURN;
 export const isStanding = (value: number) => value >= -10 && value <= 10;
 const isSkill = (value: number) => Number.isInteger(value) && value >= 0 && value <= 5;
 const isAboveZero = (value: number) => value > 0 && Number.isFinite(value);
+
+export function parseMaxItems(text: string): number | null {
+  const value = parseNumber(text);
+  return value !== null && isMaxItems(value) ? value : null;
+}
+
+/** Reads a percentage. */
+export function parseMinReturn(text: string): number | null {
+  const percent = parseNumber(text);
+  return percent !== null && isMinReturn(percent / 100) ? percent / 100 : null;
+}
+
+/** The minimum return as a percentage that reads back the same. Avoids 0.07 becoming 7.000000000000001. */
+export function minReturnText(minReturn: number): string {
+  return formatPlain(Number((minReturn * 100).toPrecision(15)));
+}
 
 /** Uses each saved value that is still good, and the default for any that isn't. */
 function checked(saved: unknown): Settings {
