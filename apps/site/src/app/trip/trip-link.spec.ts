@@ -7,11 +7,11 @@ const again = (change: Partial<typeof DEFAULT_SETTINGS>) => read(tripLink({ ...D
 test('a link reads back as the same trip', () => {
   const { path, query } = tripLink(DEFAULT_SETTINGS);
   expect(`${path}?${query}`).toBe(
-    '/haul/jita/dodixie?cargo=60000&budget=2000000000&sell=list&updates=rarely&items=10&return=10&route=safe',
+    '/haul/jita/dodixie?cargo=60000&budget=2000000000&sell=list&updates=rarely&items=10&return=10',
   );
   const { values, ignored } = readTripLink('jita', 'dodixie', new URLSearchParams(query));
   expect(DEFAULT_SETTINGS).toMatchObject(values);
-  expect(Object.keys(values)).toHaveLength(9);
+  expect(Object.keys(values)).toHaveLength(8);
   expect(ignored).toEqual([]);
 });
 test('bad values use the default and are named', () => {
@@ -22,7 +22,7 @@ test('bad values use the default and are named', () => {
   });
 });
 test('the other choices read back too', () => {
-  const change = { sell: 'now', updates: 'often', route: 'shortest', maxItems: 50, minReturn: 10 } as const;
+  const change = { sell: 'now', updates: 'often', maxItems: 50, minReturn: 10 } as const;
   expect(again(change)).toMatchObject({ values: change, ignored: [] });
 });
 test('a 7% return survives exactly', () => expect(again({ minReturn: 0.07 }).values.minReturn).toBe(0.07));
@@ -44,6 +44,10 @@ test('only what a link may hold is written or read', () => {
     ignored: [],
   });
 });
+test.each(['safe', 'short', 'longest', ''])('the route in an older link, "%s", is passed over quietly', (route) => {
+  expect(read(`cargo=5&route=${route}`)).toEqual({ values: { from: 'jita', to: 'hek', cargoM3: 5 }, ignored: [] });
+});
+
 describe('items left out', () => {
   test('read back in the same order, and are not written when there are none', () => {
     const { query } = tripLink(DEFAULT_SETTINGS, [34, 2048]);
@@ -69,7 +73,6 @@ test.each([
   ['updates', 'how often you update orders'],
   ['items', 'shopping list length'],
   ['return', 'minimum profit'],
-  ['route', 'route'],
 ])('a bad %s is named as %s', (param, name) => {
   for (const bad of ['', 'constructor', '-1', '1001']) {
     if (bad === '1001' && ['cargo', 'budget'].includes(param)) continue;
@@ -85,8 +88,8 @@ test.each([
     "This link had a cargo space and a budget that can't be used, so the usual ones are shown.",
   ],
   [
-    ['cargo space', 'budget', 'route'],
-    "This link had a cargo space, a budget and a route that can't be used, so the usual ones are shown.",
+    ['cargo space', 'budget', 'minimum profit'],
+    "This link had a cargo space, a budget and a minimum profit that can't be used, so the usual ones are shown.",
   ],
   [['items to leave out'], "This link's list of items to leave out can't be used, so nothing was left out."],
   [

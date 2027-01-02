@@ -104,8 +104,6 @@ test('totals match the table', async () => {
   expect(total('Expected profit')).toBe('7.62k ISK');
   expect(total('Cost')).toBe('24.6k ISK');
   expect(total('Space used')).toContain('480 of 60,000 m³');
-  expect(total('Route')).toContain('15 jumps');
-  expect(total('Route')).toContain('high-sec');
 });
 
 describe('fields', () => {
@@ -289,30 +287,22 @@ describe('choosing how to sell', () => {
   });
   test('the choice survives a reload', async () => {
     await enter("How I'll sell", 'now');
-    await enter('Route', 'shortest');
     await open();
-    expect([field("How I'll sell").value, field('Route').value]).toEqual(['now', 'shortest']);
+    expect(field("How I'll sell").value).toBe('now');
   });
 });
 
-describe('choosing a route', () => {
-  test('the shortest changes only the words, and downloads nothing', async () => {
-    expect([...field('Route').options].map(text)).toEqual(['High-sec only', 'Shortest']);
+describe('the route', () => {
+  test('shows both ways when the shorter one leaves high-sec, with nothing to choose', async () => {
     await plan();
-    expect(total('Route')).toBe('15 jumps, all high-sec');
-    const before = [cells('Quantity'), cells('Profit'), total('Expected profit')];
-    prices.requests = [];
-    await enter('Route', 'shortest');
-    expect(total('Route')).toBe('12 jumps, through low-sec (lowest 0.3)');
-    expect([cells('Quantity'), cells('Profit'), total('Expected profit')]).toEqual(before);
-    expect(prices.requests).toEqual([]);
+    expect(total('Route')).toBe('15 jumps in high-sec, or 12 through low-sec (lowest 0.3)');
+    expect(all('label').map(text)).not.toContain('Route');
   });
-  test('both choices can be the same route', async () => {
+
+  test('is shown once when the shortest is all high-sec', async () => {
     const same = { jumps: 8, lowestSecurity: 0.5 };
     (prices.files.get('static.json') as StaticFile).routes['jita-dodixie'] = { highSec: same, shortest: same };
     await plan();
-    expect(total('Route')).toBe('8 jumps, all high-sec');
-    await enter('Route', 'shortest');
     expect(total('Route')).toBe('8 jumps, all high-sec');
   });
 });
@@ -976,8 +966,7 @@ describe('leaving items out', () => {
 });
 
 describe('taking the plan away', () => {
-  const LINK =
-    '/haul/jita/dodixie?cargo=60000&budget=2000000000&sell=list&updates=rarely&items=10&return=10&route=safe';
+  const LINK = '/haul/jita/dodixie?cargo=60000&budget=2000000000&sell=list&updates=rarely&items=10&return=10';
   const actions = () => page.querySelector<HTMLElement>('app-trip-actions')!;
   const status = () => actions().querySelector('[aria-live]')!;
   const box = () => page.querySelector<HTMLTextAreaElement>('textarea');
@@ -1519,13 +1508,12 @@ test('a screen reader hears one item as one item', async () => {
 });
 
 describe('links to a trip', () => {
-  const LINK = '/haul/jita/hek?cargo=5000&budget=1000000000&sell=now&updates=daily&items=5&return=7&route=short';
-  const PLAIN =
-    '/haul/jita/dodixie?cargo=60000&budget=2000000000&sell=list&updates=rarely&items=10&return=10&route=safe';
+  const LINK = '/haul/jita/hek?cargo=5000&budget=1000000000&sell=now&updates=daily&items=5&return=7';
+  const PLAIN = '/haul/jita/dodixie?cargo=60000&budget=2000000000&sell=list&updates=rarely&items=10&return=10';
   const address = () => TestBed.inject(Location).path();
   const heading = () => text(page.querySelector('.results h2'));
   const form = () =>
-    ['From', 'To', 'Cargo space', 'Budget', "How I'll sell", 'Shopping list length', 'Minimum profit', 'Route'].map(
+    ['From', 'To', 'Cargo space', 'Budget', "How I'll sell", 'Shopping list length', 'Minimum profit'].map(
       (label) => field(label).value,
     );
   const saved = () => JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Settings | null;
@@ -1544,13 +1532,19 @@ describe('links to a trip', () => {
 
   test('opening one fills in the form and plans the trip once, without a click', async () => {
     await open(new FakePrices(), LINK);
-    expect(form()).toEqual(['jita', 'hek', '5,000', '1B', 'now', '5', '7', 'shortest']);
+    expect(form()).toEqual(['jita', 'hek', '5,000', '1B', 'now', '5', '7']);
     expect(heading()).toBe('Jita to Hek');
     expect(total('Selling')).toBe('Sold to buy orders');
-    expect(total('Route')).toContain('12 jumps');
     expect(downloads('index.json')).toBe(1);
     expect(message()).toBe('');
   });
+  test('an older one with a route still opens, and the address drops the route', async () => {
+    await open(new FakePrices(), `${LINK}&route=short`);
+    expect(heading()).toBe('Jita to Hek');
+    expect(message()).toBe('');
+    expect(address()).toBe(LINK);
+  });
+
   test('values it leaves out come from the visitor', async () => {
     await enter('Budget', '500M');
     await enter('Accounting', '5');
@@ -1610,7 +1604,7 @@ describe('links to a trip', () => {
     await open(new FakePrices(), LINK);
     expect(saved()).toEqual(before);
     await follow('Trip planner');
-    expect(form()).toEqual(['jita', 'dodixie', '60,000', '500M', 'list', '10', '10', 'highSec']);
+    expect(form()).toEqual(['jita', 'dodixie', '60,000', '500M', 'list', '10', '10']);
     expect(heading()).toBe('');
     expect(address()).toBe('');
     await visit(LINK);
@@ -1636,11 +1630,8 @@ describe('links to a trip', () => {
     expect(address()).toBe(PLAIN);
     expect(document.title).toBe('Jita to Dodixie trip planner – EVE Hauler');
     await enter('Cargo space', '120.5');
-    await enter('Route', 'shortest');
     await enter('To', 'hek');
-    expect(address()).toBe(
-      '/haul/jita/hek?cargo=120.5&budget=2000000000&sell=list&updates=rarely&items=10&return=10&route=short',
-    );
+    expect(address()).toBe('/haul/jita/hek?cargo=120.5&budget=2000000000&sell=list&updates=rarely&items=10&return=10');
     expect(document.title).toBe('Jita to Hek trip planner – EVE Hauler');
     expect(steps).not.toHaveBeenCalled();
   });
@@ -1676,7 +1667,7 @@ describe('links to a trip', () => {
   test('changing hubs there keeps the page, the focus and the open lists, and downloads one hub', async () => {
     await open(new FakePrices(), PLAIN);
     const shown = page.querySelector('app-trip-page');
-    await toggle('Selling and route options');
+    await toggle('Selling and other options');
     await toggle('1 rarely sells');
     field('To').focus();
     prices.requests = [];

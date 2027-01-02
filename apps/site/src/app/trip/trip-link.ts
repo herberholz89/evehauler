@@ -16,10 +16,6 @@ const UPDATES: [inLink: string, updates: LinkSettings['updates']][] = [
   ['daily', 'daily'],
   ['often', 'often'],
 ];
-const ROUTES: [inLink: string, route: LinkSettings['route']][] = [
-  ['safe', 'highSec'],
-  ['short', 'shortest'],
-];
 
 const LEFT_OUT = 'items to leave out';
 
@@ -32,7 +28,6 @@ export function tripLink(settings: LinkSettings, leftOut: readonly number[] = []
     updates: nameOf(UPDATES, settings.updates),
     items: String(settings.maxItems),
     return: minReturnText(settings.minReturn),
-    route: nameOf(ROUTES, settings.route),
   });
   if (leftOut.length > 0) query.set('without', leftOut.join('-'));
   return { path: `/haul/${settings.from}/${settings.to}`, query: query.toString() };
@@ -40,7 +35,7 @@ export function tripLink(settings: LinkSettings, leftOut: readonly number[] = []
 
 /**
  * Uses the default for each bad value and names it. Values that are missing are left out. `leftOut` holds
- * type IDs, and is missing when the link says nothing about them.
+ * type IDs, and is missing when the link says nothing about them. Older links also hold a route, which is passed over.
  */
 export function readTripLink(
   from: HubId,
@@ -67,7 +62,6 @@ export function readTripLink(
   read('updates', 'updates', 'how often you update orders', (text) => valueOf(UPDATES, text));
   read('items', 'maxItems', 'shopping list length', parseMaxItems);
   read('return', 'minReturn', 'minimum profit', parseMinReturn);
-  read('route', 'route', 'route', (text) => valueOf(ROUTES, text));
   const without = query.get('without');
   if (without === null) return { values, ignored };
   const leftOut = parseItems(without);
