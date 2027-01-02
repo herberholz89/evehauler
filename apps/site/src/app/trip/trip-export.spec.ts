@@ -51,6 +51,10 @@ describe('CSV', () => {
       'Widget,1000000,0.0000001,200,20,50,Medium,12257677.5,1500000000000000000000',
     );
   });
+  test('leaves out the tiny errors of adding and multiplying decimals', () => {
+    const change = { volume: 5_273 * 0.01, profit: 1_143_207.6999999993, cost: 0.1 + 0.2 };
+    expect(rows([line('Widget', 5_273, change)])[1]).toBe('Widget,5273,100,200,52.73,50,Medium,1143207.7,0.3');
+  });
   test('leaves out competition when selling to buy orders, which nobody can undercut', () => {
     expect(rows([line('Widget', 10, { soldTo: [[200, 10]] })])[1]).toBe('Widget,10,100,200,20,50,,500,1000');
   });
