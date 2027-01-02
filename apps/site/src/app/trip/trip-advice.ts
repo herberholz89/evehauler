@@ -46,8 +46,9 @@ export function warningText(warning: TripWarning): string {
     : `Two buy orders bring ${share} of the profit. If they're filled before you arrive, you'll earn much less.`;
 }
 
-export function leftOutText(reason: LeftOutReason): string {
-  return LEFT_OUT[reason];
+/** With nothing loaded, a trade that didn't fit is one where the few units that fit don't pay. */
+export function leftOutText(reason: LeftOutReason, isEmpty: boolean): string {
+  return isEmpty && reason === 'did-not-fit' ? 'Needs more units than you can bring' : LEFT_OUT[reason];
 }
 
 /** Follows the number of items, as in "12 rarely sells". */
@@ -126,7 +127,7 @@ export function emptyAdvice({ others, hidden }: Trip, { minReturn }: TripSetting
         `Lower it to see ${isOne ? 'this one' : 'them'}.`,
     },
     {
-      // With nothing loaded, a trade that didn't fit is one where the few units that fit don't pay.
+      // Those that didn't fit are counted here for the same reason as in `leftOutText`.
       count: hidden['minimum-too-high'].length + leftOut('did-not-fit').length,
       text: (isOne, trades) =>
         `${trades} ${isOne ? 'needs' : 'need'} more units than you can bring. More cargo space or budget may help.`,

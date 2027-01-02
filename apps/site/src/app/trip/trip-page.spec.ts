@@ -389,6 +389,22 @@ describe('when nothing fits', () => {
     await toggle('1 rarely sells');
     expect(text(page.querySelector('.hidden-trades'))).toContain('Dust collector');
   });
+  test('trades that fit but pay only in larger amounts are not compared with a load', async () => {
+    await enter('Cargo space', '2');
+    await plan();
+    expect(text(page.querySelector('.empty'))).toContain('2 trades need more units than you can bring.');
+    await toggle('Other trades');
+    const reasons = () => Object.fromEntries(otherItems().map((name, i) => [name, otherCells('Why not loaded')[i]]));
+    expect(reasons()).toEqual({
+      Widget: 'Needs more units than you can bring',
+      Gadget: 'Bigger than your cargo space',
+      Sprocket: 'Needs more units than you can bring',
+    });
+    // With room for a load, the one left out is compared with it again.
+    await enter('Cargo space', '60,000');
+    await enter('Shopping list length', '2');
+    expect(reasons()).toEqual({ Sprocket: 'Other items earn more' });
+  });
   test('the page still says how it is selling, as loaded', async () => {
     await enter('Budget', '1');
     await plan();

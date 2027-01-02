@@ -77,7 +77,12 @@ test.each<[LeftOutReason, string]>([
   ['too-expensive', 'One costs more than your budget'],
   ['did-not-fit', 'Other items earn more'],
 ])('a trade left out as %s says "%s"', (reason, text) => {
-  expect(leftOutText(reason)).toBe(text);
+  expect(leftOutText(reason, false)).toBe(text);
+});
+
+test('with nothing loaded, a trade that did not fit is not compared with other items', () => {
+  expect(leftOutText('did-not-fit', true)).toBe('Needs more units than you can bring');
+  expect(leftOutText('too-big', true)).toBe('Bigger than your cargo space');
 });
 
 test('buyers who want too much have their own heading', () => {
