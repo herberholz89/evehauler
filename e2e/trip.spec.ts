@@ -305,6 +305,29 @@ test('warns when prices are old', async ({ page }) => {
   await expectAccessible(page);
 });
 
+test('offers newer prices, and replaces the plan when asked', async ({ page }) => {
+  let looks = 0;
+  await page.route('**/prices/index.json', async (route) => {
+    const response = await route.fetch();
+    const index = (await response.json()) as { hubs: { jita: { dataTime: string } } };
+    if (++looks > 1) index.hubs.jita.dataTime = '2026-12-29T06:15:33.000Z';
+    await route.fulfill({ response, json: index });
+  });
+  await page.clock.setFixedTime('2026-12-29T06:17:00Z');
+  await plan(page);
+  const update = page.getByRole('button', { name: 'Update' });
+  await expect(page.getByText('Newer prices available')).toBeVisible();
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+
+  await tabTo(page, update);
+  await page.keyboard.press('Enter');
+  await expect(update).toHaveCount(0);
+  await expect(page.locator('#results-title')).toBeFocused();
+  await expect(status(page)).toContainText('10 items');
+  expect(looks).toBe(3); // the plan, the look and the update
+});
+
 test('explains when nothing fits', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Budget, ISK').fill('1');

@@ -1,9 +1,22 @@
 import { Location } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  ElementRef,
+  inject,
+  Injector,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
 import { HUBS, planTrip, tripWarnings } from '@evehauler/trading';
 import type { HubId, TripSettings } from '@evehauler/trading';
+import { NewerPrices } from '../prices/newer-prices';
 import { PriceError, PriceService } from '../prices/price.service';
 import type { PriceProblem, RoutePrices } from '../prices/price.service';
 import { formatIsk, formatNumber } from '../settings/amount';
@@ -54,7 +67,17 @@ const MINUTE_MS = 60_000;
 
     @if (result(); as shown) {
       <section class="results" [attr.aria-busy]="loading()" aria-labelledby="results-title">
-        <h2 id="results-title">{{ shown.title }}</h2>
+        <h2 id="results-title" #heading tabindex="-1">{{ shown.title }}</h2>
+
+        <!-- Always here, because screen readers only read out changes to what they already know. -->
+        <div #newerNotice aria-live="polite">
+          @if (newer.available()) {
+            <div class="notice newer">
+              <p>Newer prices available</p>
+              <button type="button" (click)="load()">Update</button>
+            </div>
+          }
+        </div>
 
         @if (staleness(); as level) {
           <p class="notice stale">
@@ -155,6 +178,7 @@ const MINUTE_MS = 60_000;
 })
 export class TripPage {
   readonly #prices = inject(PriceService);
+  protected readonly newer = inject(NewerPrices);
   readonly #clock = inject(Clock);
   readonly #service = inject(SettingsService);
   protected readonly hiddenColumns = computed(() => this.#service.settings().hiddenColumns);
@@ -163,6 +187,10 @@ export class TripPage {
   readonly #location = inject(Location);
   readonly #title = inject(Title);
   readonly #link = inject(ActivatedRoute).snapshot;
+
+  readonly #injector = inject(Injector);
+  private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
+  private readonly newerNotice = viewChild<ElementRef<HTMLElement>>('newerNotice');
 
   /** What the results are made from. It stays in place until newer prices have arrived. */
   readonly #loaded = signal<RoutePrices | null>(null);
@@ -245,8 +273,11 @@ export class TripPage {
   constructor() {
     // Waits for the first draw, because that has to match the prepared page.
     afterNextRender(() => this.#open());
-    // An answer that arrives after the page is left must not change the age in the header.
-    inject(DestroyRef).onDestroy(() => this.#latestLoad++);
+    inject(DestroyRef).onDestroy(() => {
+      // An answer that arrives after the page is left must not change the age in the header.
+      this.#latestLoad++;
+      this.newer.stop();
+    });
     effect(() => {
       if (this.#needed() === this.#asked) return;
       // Before the first plan, choosing hubs or how to sell downloads nothing.
@@ -286,7 +317,9 @@ export class TripPage {
       if (load !== this.#latestLoad) return;
       this.#prices.show(prices);
       this.#clock.tick();
+      this.#leaveNotice();
       this.#loaded.set(prices);
+      this.newer.watch(prices);
       this.problem.set(null);
     } catch (error) {
       if (load !== this.#latestLoad) return;
@@ -294,6 +327,12 @@ export class TripPage {
     } finally {
       if (load === this.#latestLoad) this.loading.set(false);
     }
+  }
+
+  /** The notice about newer prices is about to go. If the focus is there, it moves to the heading of the plan. */
+  #leaveNotice(): void {
+    if (!this.newerNotice()?.nativeElement.contains(document.activeElement)) return;
+    afterNextRender(() => this.heading()?.nativeElement.focus(), { injector: this.#injector });
   }
 
   protected toggleOthers(event: Event): void {

@@ -90,6 +90,52 @@ describe('buy orders', () => {
   });
 });
 
+describe('looking for newer prices', () => {
+  const LATER = '2026-12-24T10:05:00.000Z';
+  test.each([
+    ['jita', true],
+    ['hek', true],
+    ['amarr', false],
+  ] as const)('after new ones for %s, a trip from Jita to Hek says %s', async (hub, isNewer) => {
+    const shown = await service.load('jita', 'hek', 'list');
+    expect(await service.isNewer(shown)).toBe(false);
+    prices.publish(hub, LATER);
+    prices.requests = [];
+    expect(await service.isNewer(shown)).toBe(isNewer);
+    expect(prices.requests).toEqual(['index.json']);
+  });
+  test('older ones are not newer', async () => {
+    const shown = await service.load('jita', 'hek', 'list');
+    prices.publish('jita', '2026-12-24T09:00:00.000Z');
+    expect(await service.isNewer(shown)).toBe(false);
+  });
+  test('a look that fails finds nothing', async () => {
+    const shown = await service.load('jita', 'hek', 'list');
+    prices.publish('jita', LATER);
+    prices.missing.add('index.json');
+    expect(await service.isNewer(shown)).toBe(false);
+    prices.missing.clear();
+    prices.down = true;
+    expect(await service.isNewer(shown)).toBe(false);
+    prices.down = false;
+    delete prices.index.hubs.jita;
+    expect(await service.isNewer(shown)).toBe(false);
+    prices.index = { formatVersion: 2 } as unknown as typeof prices.index;
+    expect(await service.isNewer(shown)).toBe(false);
+  });
+  test('changes neither the age nor the prices that other parts of the page get', async () => {
+    const shown = await service.load('jita', 'hek', 'list');
+    service.show(shown);
+    const { file, dataTime } = prices.index.hubs.amarr!;
+    const old = prices.files.get(file);
+    for (const hub of ['jita', 'hek', 'amarr'] as const) prices.publish(hub, LATER);
+    prices.files.set(file, old); // the last version stays for about an hour
+    expect(await service.isNewer(shown)).toBe(true);
+    expect((await service.hub('amarr')).dataTime).toBe(dataTime);
+    expect(service.dataTime()).toBe('2026-12-24T09:50:00.000Z');
+  });
+});
+
 describe('a tab left open until its files are gone', () => {
   test('the index is reloaded and the new file is used', async () => {
     await service.load('jita', 'hek', 'list');

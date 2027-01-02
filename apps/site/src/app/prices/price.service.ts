@@ -36,6 +36,12 @@ export interface RoutePrices {
   statics: StaticFile;
 }
 
+/** When a route's prices were current, which is the older time of its two hubs. */
+export function olderTime({ source, destination }: RoutePrices): string {
+  const [a, b] = [source.dataTime, destination.dataTime];
+  return Date.parse(a) < Date.parse(b) ? a : b;
+}
+
 interface Download<T> {
   key: string;
   file: Promise<T>;
@@ -72,10 +78,25 @@ export class PriceService {
     return this.#explain(() => this.#hub(id));
   }
 
+  /**
+   * Whether either hub has newer prices than these. Only looks: an item opened afterwards still gets
+   * prices as of the last load. The browser may answer from a copy up to 30 seconds old, as for a load.
+   */
+  async isNewer({ source, destination }: RoutePrices): Promise<boolean> {
+    try {
+      const { hubs } = parsePriceIndex(await this.#read('index.json'));
+      return [source, destination].some(({ hub, dataTime }) => {
+        const latest = hubs[hub]?.dataTime;
+        return latest !== undefined && Date.parse(latest) > Date.parse(dataTime);
+      });
+    } catch {
+      return false;
+    }
+  }
+
   /** Call when a route's prices are put on screen. */
-  show({ source, destination }: RoutePrices): void {
-    const [a, b] = [source.dataTime, destination.dataTime];
-    this.#dataTime.set(Date.parse(a) < Date.parse(b) ? a : b);
+  show(prices: RoutePrices): void {
+    this.#dataTime.set(olderTime(prices));
   }
 
   #hub(id: HubId): Promise<HubFile> {

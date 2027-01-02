@@ -341,6 +341,20 @@ legend {
   overflow-wrap: anywhere;
 }
 
+.notice.newer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  margin: 0 0 1rem;
+  background: var(--surface);
+  border-color: var(--control);
+}
+
+.notice.newer p {
+  margin: 0;
+}
+
 .link-note {
   margin-top: 1.25rem;
 }

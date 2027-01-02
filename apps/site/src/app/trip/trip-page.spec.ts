@@ -9,6 +9,7 @@ import { provideSiteRouter } from '../app.routes';
 import { PRICE_FETCH } from '../prices/price.service';
 import { STORAGE_KEY } from '../settings/settings.service';
 import type { Settings } from '../settings/settings.service';
+import { Clock } from '../shell/clock';
 
 let prices: FakePrices;
 let fixture: ComponentFixture<App>;
@@ -1014,6 +1015,159 @@ describe('age of the prices', () => {
     expect(text(page.querySelector('.stale'))).toContain(warning);
     expect(!!page.querySelector('.stale')).toBe(warning !== '');
     expect(items()).toHaveLength(3);
+  });
+});
+
+describe('newer prices', () => {
+  const header = () => text(page.querySelector('header .age'));
+  const notice = () => page.querySelector<HTMLElement>('.newer');
+  const update = () => notice()!.querySelector('button')!;
+  const heading = () => page.querySelector<HTMLElement>('.results h2')!;
+  const indexes = () => prices.requests.filter((key) => key === 'index.json').length;
+  const shown = () => [heading(), ...all('.totals dd, .load tbody td, .load .item-name')].map(text);
+  async function tickAt(time: string) {
+    vi.setSystemTime(new Date(`2026-12-24T${time}Z`));
+    TestBed.inject(Clock).tick();
+    await settle();
+  }
+  /** Publishes prices for a hub where Widget costs 10 ISK less to buy. */
+  function publish(hub: HubId = 'jita') {
+    prices.publish(hub, '2026-12-24T10:05:00.000Z');
+    (prices.files.get(prices.index.hubs[hub]!.file) as HubFile).items['1']!.sell = [[hub === 'jita' ? 90 : 200, 500]];
+  }
+  async function find() {
+    await plan();
+    publish();
+    await tickAt('10:06:00');
+  }
+
+  test('nothing is looked for before there is a plan', async () => {
+    await tickAt('10:30:00');
+    expect(prices.requests).toEqual([]);
+  });
+  test('are offered, and the plan stays exactly as it was', async () => {
+    await plan();
+    const before = shown();
+    expect(notice()).toBeNull();
+    publish();
+    await tickAt('10:06:00');
+    expect(text(notice()!.querySelector('p'))).toBe('Newer prices available');
+    expect(text(update())).toBe('Update');
+    expect(shown()).toEqual(before);
+    expect(header()).toBe('Prices 6 min old');
+    await tickAt('10:12:00');
+    expect(shown()).toEqual(before);
+  });
+  test('replace the plan and its age when asked, and the notice goes', async () => {
+    await find();
+    await click('Widget');
+    await click('Update');
+    expect(notice()).toBeNull();
+    expect(cells('Buy at')[0]).toBe('90 ISK');
+    expect(total('Expected profit')).toBe('8.22k ISK');
+    expect(header()).toBe('Prices 6 min old'); // Dodixie is still the older one
+    expect(all('.panel')).toHaveLength(1);
+    publish('dodixie');
+    await tickAt('10:08:00');
+    await click('Update');
+    expect(header()).toBe('Prices 3 min old');
+    expect(notice()).toBeNull();
+  });
+  test('use the settings on the screen', async () => {
+    await find();
+    await enter('Cargo space', '120');
+    expect(notice()).not.toBeNull();
+    await click('Update');
+    expect(total('Space used')).toContain('of 120 m³');
+    expect(cells('Buy at')[0]).toBe('90 ISK');
+  });
+  test('that fail to load leave the plan, the notice and the focus, with the usual message', async () => {
+    await find();
+    const before = shown();
+    prices.down = true;
+    update().focus();
+    await click('Update');
+    expect(text(page.querySelector('[role=alert]'))).toContain("Prices can't be loaded");
+    expect(shown()).toEqual(before);
+    expect(document.activeElement).toBe(update());
+    prices.down = false;
+    await click('Try again');
+    expect(page.querySelector('[role=alert]')).toBeNull();
+    expect(notice()).toBeNull();
+    expect(cells('Buy at')[0]).toBe('90 ISK');
+  });
+  test('move the focus from the button to the heading of the plan', async () => {
+    await find();
+    update().focus();
+    await click('Update');
+    expect(document.activeElement).toBe(heading());
+  });
+  test('leave the focus alone when it has moved on', async () => {
+    await find();
+    update().focus();
+    const release = prices.holdNext('index.json');
+    await click('Update');
+    field('Budget').focus();
+    release();
+    await settle();
+    expect(notice()).toBeNull();
+    expect(document.activeElement).toBe(field('Budget'));
+  });
+  test('are read out once', async () => {
+    await plan();
+    const region = page.querySelector('.results > [aria-live="polite"]')!;
+    expect(region.childElementCount).toBe(0); // it has to be there before its words are
+    let changes = 0;
+    const observer = new MutationObserver(() => changes++);
+    observer.observe(region, { childList: true, characterData: true, subtree: true });
+    publish();
+    await tickAt('10:06:00');
+    expect(changes).toBe(1);
+    const spoken = all('[aria-live], [role=status], [role=alert]').filter((element) =>
+      text(element).includes('Newer prices available'),
+    );
+    expect(spoken).toEqual([region]);
+    await tickAt('10:08:00');
+    await tickAt('10:10:00');
+    await enter('Cargo space', '120');
+    expect(changes).toBe(1);
+    observer.disconnect();
+  });
+  test('found too late, for a route no longer shown, are not offered', async () => {
+    await plan();
+    publish('dodixie');
+    const release = prices.holdNext('index.json');
+    await tickAt('10:06:00');
+    await enter('To', 'hek');
+    release();
+    await settle();
+    expect(text(heading())).toBe('Jita to Hek');
+    expect(notice()).toBeNull();
+  });
+  test('are not looked for after the page is left', async () => {
+    await plan();
+    await tickAt('10:06:00');
+    await visit('/about');
+    const before = indexes();
+    await tickAt('10:20:00');
+    await visit('/');
+    await tickAt('10:30:00');
+    expect(indexes()).toBe(before);
+    expect(before).toBe(2);
+  });
+  test('found by a look do not reach an item that is opened before the plan is updated', async () => {
+    await plan();
+    const { file } = prices.index.hubs.amarr!;
+    const old = prices.files.get(file);
+    publish();
+    publish('amarr');
+    prices.files.set(file, old); // the last version stays for about an hour
+    await tickAt('10:06:00');
+    prices.requests = [];
+    await click('Widget');
+    expect(notice()).not.toBeNull();
+    expect(prices.requests).toContain(file);
+    expect(prices.requests).not.toContain(prices.index.hubs.amarr!.file);
   });
 });
 
