@@ -63,7 +63,7 @@ const LONG = [
 /** In the worst case, these keep an item out of the load, one way each. */
 const SPOILED: ((prices: ItemPrices) => Partial<ItemPrices>)[] = [
   () => ({ daysSold14: 2 }),
-  ({ soldPerDay }) => ({ nearStock: soldPerDay * 900 }),
+  ({ soldPerDay }) => ({ nearStock: soldPerDay * 900, updated24h: 5 }),
   ({ usualPrice }) => ({ usualPrice: usualPrice / 2 }),
   ({ medianAverage }) => ({ medianAverage: medianAverage / 2 }),
   () => ({ soldPerDay: 0.004, nearStock: 0 }),

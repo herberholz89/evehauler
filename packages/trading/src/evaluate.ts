@@ -42,6 +42,8 @@ export interface Candidate {
   competition: Competition;
   /** Units already on sale at or below our price. */
   stockAhead: number;
+  /** Days of sales listed near the cheapest price, or 0 when selling to buy orders. */
+  listedDays: number;
   soldPerDay: number;
 }
 
@@ -65,6 +67,8 @@ export interface Line {
   profit: number;
   volume: number;
   daysToSell: number;
+  /** As for a candidate. */
+  listedDays: number;
   competition: Competition;
 }
 
@@ -76,6 +80,11 @@ const UNCLEAR_PRICE_RATIO = 1.5;
 export function competitionOf(updated24h: number): Competition {
   if (updated24h >= 10) return 'High';
   return updated24h >= 3 ? 'Medium' : 'Low';
+}
+
+/** So much is listed that an undercut item could wait a long time. */
+export function isCrowded(listedDays: number): boolean {
+  return listedDays > LONGEST_DAYS_TO_SELL;
 }
 
 export function evaluate(
@@ -90,7 +99,9 @@ export function evaluate(
   if (!destination || destination.daysSold14 < 8) return hidden('rarely-sells');
 
   const { soldPerDay, usualPrice } = destination;
-  if (destination.nearStock > LONGEST_DAYS_TO_SELL * soldPerDay) return hidden('stock-ahead');
+  const competition = competitionOf(destination.updated24h);
+  // With low competition, these are undercut no more often than the Medium items that are shown.
+  if (competition !== 'Low' && destination.nearStock > LONGEST_DAYS_TO_SELL * soldPerDay) return hidden('stock-ahead');
 
   const currentPrice = destination.sell[0]?.[0] ?? usualPrice;
   const sellPrice = plannedPrice(destination);
@@ -112,8 +123,9 @@ export function evaluate(
     buyers: [],
     worthSelling: [],
     sellPrice,
-    competition: competitionOf(destination.updated24h),
+    competition,
     stockAhead,
+    listedDays: destination.nearStock / soldPerDay,
     soldPerDay,
   };
   return withMinimumReturn(candidate, settings);
@@ -153,6 +165,7 @@ function evaluateNow(
     sellPrice: highest,
     competition: competitionOf(destination.updated24h),
     stockAhead: 0,
+    listedDays: 0,
     soldPerDay: destination.soldPerDay,
   };
   return withMinimumReturn(candidate, settings);
@@ -230,7 +243,7 @@ export function priceLine(candidate: Candidate, quantity: number, settings: Trip
   if (!Number.isInteger(quantity) || quantity < 1) {
     throw new RangeError(`Quantities are whole numbers from 1, not ${quantity}`);
   }
-  const { item, buyers, competition, stockAhead, soldPerDay } = candidate;
+  const { item, buyers, competition, stockAhead, listedDays, soldPerDay } = candidate;
   const { levels, units, cost } = purchase(candidate.levels, quantity);
   if (units < quantity) throw new RangeError(`Only ${units} of ${quantity} ${item.name} are listed`);
 
@@ -255,6 +268,7 @@ export function priceLine(candidate: Candidate, quantity: number, settings: Trip
     profit: sales - salesTax - fee - cost,
     volume: item.volume * quantity,
     daysToSell: sold ? 0 : (stockAhead + quantity) / soldPerDay,
+    listedDays,
     competition,
   };
 }

@@ -59,6 +59,19 @@ test('profit spread over many buy orders is fine', () => {
   expect(warnings(earning(300, 300, 300, 300, 300, 300), { sell: 'now' })).toEqual([]);
 });
 
+test('warns about loaded items with over 5 days of sales already listed, naming the one with most', () => {
+  const goods: Goods[] = [500, 800, 1_200, 50].map((nearStock, i) => ({ typeId: i + 1, to: { nearStock } }));
+  expect(warnings(goods)).toEqual([{ kind: 'stock-listed', items: 2, name: 'Item 3', days: 12 }]);
+});
+
+test('stock already listed is no risk when selling to buy orders', () => {
+  const crowded = earning(300, 300, 300, 300, 300, 300).map((goods) => ({
+    ...goods,
+    to: { ...goods.to, nearStock: 1_200 },
+  }));
+  expect(warnings(crowded, { sell: 'now' })).toEqual([]);
+});
+
 test('an empty load has no warnings', () => {
   expect(warnings([])).toEqual([]);
 });

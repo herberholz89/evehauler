@@ -67,6 +67,14 @@ test.each([
     { kind: 'few-buyers', orders: 2, share: 0.7 } as const,
     "Two buy orders bring 70% of the profit. If they're filled before you arrive, you'll earn much less.",
   ],
+  [
+    { kind: 'stock-listed', items: 1, name: 'Mamba', days: 18.4 } as const,
+    "Mamba already has 18 days of sales listed near the cheapest price. If you're undercut, it could sell slowly.",
+  ],
+  [
+    { kind: 'stock-listed', items: 3, name: 'Mamba', days: 5.44 } as const,
+    "3 items already have over 5 days of sales listed near the cheapest price. Mamba has the most, with 5.4 days. If you're undercut, they could sell slowly.",
+  ],
 ])('the warning %o is in plain words', (warning, text) => {
   expect(warningText(warning)).toBe(text);
 });
@@ -109,11 +117,13 @@ describe('the detail of a hidden item', () => {
     expect(detail('rarely-sells', null)).toBe('sold on 0 of the last 14 days');
   });
   test('stock ahead', () => {
-    expect(detail('stock-ahead', { nearStock: 1_200 })).toBe('12 days of sales listed near the cheapest price');
-    expect(detail('stock-ahead', { nearStock: 1_234 })).toBe('12 days of sales listed near the cheapest price');
-    expect(detail('stock-ahead', { nearStock: 540 })).toBe('5.4 days of sales listed near the cheapest price');
-    expect(detail('stock-ahead', { nearStock: 40, soldPerDay: 0 })).toBe(
-      '40 listed near the cheapest price, but 0 sold a day',
+    const contested = (change: Partial<ItemPrices>) => detail('stock-ahead', { updated24h: 4, ...change });
+    const updated = '4 orders updated in 24 hours';
+    expect(contested({ nearStock: 1_200 })).toBe(`12 days of sales listed near the cheapest price, ${updated}`);
+    expect(contested({ nearStock: 1_234 })).toBe(`12 days of sales listed near the cheapest price, ${updated}`);
+    expect(contested({ nearStock: 540 })).toBe(`5.4 days of sales listed near the cheapest price, ${updated}`);
+    expect(contested({ nearStock: 40, soldPerDay: 0 })).toBe(
+      `40 listed near the cheapest price, but 0 sold a day, ${updated}`,
     );
   });
   test('only profitable at a high price', () => {

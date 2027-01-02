@@ -113,7 +113,7 @@ Below the strip, from top to bottom:
 4. **The load**, as a sortable table: item, quantity, buy at, sell at, m³, stock there, competition, profit.
 5. **Actions:** copy shopping list, copy link, download CSV.
 6. **Other trades:** realistic items that didn't make the load, in the same table.
-7. **Hidden trades:** for example "7,361 hidden: 5,538 rarely sell, 1,147 have too much stock ahead". Each reason can be opened.
+7. **Hidden trades:** for example "7,361 hidden: 5,538 rarely sell, 1,147 have too much stock and competition". Each reason can be opened.
 
 Changing a field after the first plan updates the result straight away.
 
@@ -216,13 +216,24 @@ Expected days to sell is `(fair stock priced at or below ours + our quantity) ÷
 For "List and wait", an item is hidden for the first of these reasons that applies:
 
 1. **Rarely sells:** sold on fewer than 8 of the last 14 days.
-2. **Too much stock ahead:** more than 5 days of sales listed within 2% of the cheapest price.
+2. **Too much stock and competition:** more than 5 days of sales listed within 2% of the cheapest price, and competition is Medium or High.
 3. **Only profitable at today's high price:** loses money at the planned price but would profit at the current one.
 4. **Unclear price:** the usual price is more than 1.5 times the median average price over the same 30 days, so there is no reliable sale price **(call)**.
 5. **Too slow:** even one unit would take more than 5 days to sell.
 6. **Low return:** profit is below the visitor's minimum return on cost **(call)**.
 
 Rules 4 to 6 were added after trying the first three on real data. Without them, one Jita to Amarr load included an item showing a 704% return, whose average sale price was actually below its purchase price. "Unclear price" also applies to supply gaps.
+
+Rule 2 first applied whatever the competition. It was relaxed after comparing saved prices over three periods of 4, 11 and 89 hours, between December 28 and January 2. Each trade had passed every other rule:
+
+| Competition and stock | Undercut after 11 hours | After 89 hours | Over a day of sales listed cheaper after 89 hours |
+|---|---|---|---|
+| Low, up to 5 days | 14% | 33% | 26% |
+| Low, over 5 days | 21% | 46% | 42% |
+| Medium, up to 5 days | 45% | 56% | 44% |
+| Medium, over 5 days | 55% | 74% | 70% |
+
+So with low competition, a lot of stock is no riskier than the Medium items that were already shown. How far over 5 days it is made little difference. This doesn't show whether goods sold, and it covers one holiday week, so check it on more days.
 
 For "Sell right away", an item is hidden if every profitable buy order needs more units than the trip can bring.
 
@@ -244,7 +255,7 @@ The visitor's answer to "I can update orders" changes which items are picked **(
 
 | Answer | Effect |
 |---|---|
-| Rarely | High is left out; Medium counts for half when ranking |
+| Rarely | High is left out; Medium counts for half when ranking, and so does Low with more than 5 days of sales listed (5.6) |
 | Daily | High counts for half when ranking |
 | Often | No effect |
 
@@ -264,7 +275,8 @@ An exact answer isn't required. The method must:
 It warns when:
 
 - one item takes more than 40% of the money spent **(call)**;
-- "Sell right away" relies on one or two buy orders for more than 40% of the profit **(call)**.
+- "Sell right away" relies on one or two buy orders for more than 40% of the profit **(call)**;
+- a listed item already has more than 5 days of sales within 2% of the cheapest price. One warning covers all of them and names the one with the most.
 
 ### 5.9 Supply gaps
 

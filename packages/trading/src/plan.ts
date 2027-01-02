@@ -2,6 +2,7 @@
 
 import {
   evaluate,
+  isCrowded,
   keptAfterFees,
   largestGoodQuantity,
   meetsReturn,
@@ -30,6 +31,9 @@ const RANKING_WEIGHT: Record<TripSettings['updates'], Record<Competition, number
   daily: { Low: 1, Medium: 1, High: 0.5 },
   often: { Low: 1, Medium: 1, High: 1 },
 };
+
+/** The same for an item with a lot of stock already listed, which is undercut more often. */
+const CROWDED_WEIGHT: Record<TripSettings['updates'], number> = { rarely: 0.5, daily: 1, often: 1 };
 
 /** How many of the greedy results are improved. */
 const STARTS = 2;
@@ -60,9 +64,7 @@ export function planTrip(items: ItemInfo[], source: HubFile, destination: HubFil
     if (verdict.kind === 'candidate') candidates.push(verdict.candidate);
   }
 
-  // Nobody can undercut a sale to a buy order.
-  const weights = RANKING_WEIGHT[settings.sell === 'now' ? 'often' : settings.updates];
-  const options = candidates.map((candidate) => new Option(candidate, weights[candidate.competition], settings));
+  const options = candidates.map((candidate) => new Option(candidate, rankingWeight(candidate, settings), settings));
   const quantities = chooseLoad(
     options.filter((option) => option.weight > 0 && option.alone > 0),
     settings,
@@ -84,6 +86,13 @@ export function planTrip(items: ItemInfo[], source: HubFile, destination: HubFil
 
   const total = (key: 'profit' | 'cost' | 'volume') => load.reduce((sum, line) => sum + line[key], 0);
   return { load, others, hidden, profit: total('profit'), cost: total('cost'), volume: total('volume') };
+}
+
+function rankingWeight({ competition, listedDays }: Candidate, { sell, updates }: TripSettings): number {
+  // Nobody can undercut a sale to a buy order.
+  if (sell === 'now') return 1;
+  const weight = RANKING_WEIGHT[updates][competition];
+  return isCrowded(listedDays) ? Math.min(weight, CROWDED_WEIGHT[updates]) : weight;
 }
 
 function leftOutReason({ candidate, weight }: Option, { cargoM3, budgetIsk }: TripSettings): LeftOutReason {

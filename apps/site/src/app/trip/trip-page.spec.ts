@@ -646,6 +646,20 @@ test('warnings come between the totals and the load', async () => {
   ]);
 });
 
+test('an item with a lot of stock listed is loaded, with a warning and the days of sales', async () => {
+  prices.add(5, 'Crowded', { nearStock: 1_200 });
+  await plan();
+  expect(items()).toContain('Crowded');
+  expect(all('.warning').map(text)).toEqual([
+    "Crowded already has 12 days of sales listed near the cheapest price. If you're undercut, it could sell slowly.",
+  ]);
+  await click('Crowded');
+  const panel = text(page.querySelector('.panel'));
+  expect(panel).toContain('Listed near the cheapest price12 days of sales');
+  // 50 listed at our price and our 60, at 100 a day.
+  expect(panel).toContain('Expected time to sell1.1 days if you stay the cheapest');
+});
+
 describe('cargo hold', () => {
   const boxes = () => all('.hold button');
   const box = (name: string) => boxes().find((button) => button.title.startsWith(name))!;

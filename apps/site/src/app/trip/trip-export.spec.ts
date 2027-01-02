@@ -16,6 +16,7 @@ const line = (name: string, quantity: number, change: Partial<Line> = {}): Line 
   profit: 500,
   volume: 20,
   daysToSell: 1,
+  listedDays: 1,
   competition: 'Medium',
   ...change,
 });

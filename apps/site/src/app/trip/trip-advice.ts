@@ -22,7 +22,7 @@ const LEFT_OUT: Record<LeftOutReason, string> = {
 };
 const HIDDEN: Record<HiddenReason, string> = {
   'rarely-sells': 'rarely sells',
-  'stock-ahead': 'too much stock is already on sale',
+  'stock-ahead': 'too much stock and competition',
   'high-price-only': "only profitable at today's unusually high price",
   'unclear-price': 'no reliable sale price',
   'too-slow': 'would take more than 5 days to sell',
@@ -38,6 +38,13 @@ export function routeText({ jumps, lowestSecurity }: RouteInfo): string {
 }
 
 export function warningText(warning: TripWarning): string {
+  if (warning.kind === 'stock-listed') {
+    const { items, name, days } = warning;
+    return items === 1
+      ? `${name} already has ${daysOfSales(days)} listed near the cheapest price. If you're undercut, it could sell slowly.`
+      : `${formatNumber(items)} items already have over 5 days of sales listed near the cheapest price. ` +
+          `${name} has the most, with ${shortDays(days)} days. If you're undercut, they could sell slowly.`;
+  }
   const share = percent(warning.share);
   if (warning.kind === 'one-item') {
     return `${warning.name} is ${share} of what you'll spend. If its price drops, much of your money is at risk.`;
@@ -66,12 +73,13 @@ export function hiddenDetail(
 ): string {
   // Only an item that never sells there has no prices.
   if (!destination || reason === 'rarely-sells') return `sold on ${destination?.daysSold14 ?? 0} of the last 14 days`;
-  const { nearStock, soldPerDay, usualPrice, medianAverage } = destination;
+  const { nearStock, soldPerDay, updated24h, usualPrice, medianAverage } = destination;
   switch (reason) {
     case 'stock-ahead': {
-      if (soldPerDay === 0) return `${formatNumber(nearStock)} listed near the cheapest price, but 0 sold a day`;
-      const days = nearStock / soldPerDay;
-      return `${formatNumber(Number(days.toFixed(days < 10 ? 1 : 0)))} days of sales listed near the cheapest price`;
+      const updated = `${formatNumber(updated24h)} orders updated in 24 hours`;
+      return soldPerDay === 0
+        ? `${formatNumber(nearStock)} listed near the cheapest price, but 0 sold a day, ${updated}`
+        : `${daysOfSales(nearStock / soldPerDay)} listed near the cheapest price, ${updated}`;
     }
     case 'high-price-only': {
       const [now, usual] = twoPrices(destination.sell[0]?.[0] ?? usualPrice, usualPrice);
@@ -153,6 +161,16 @@ export function emptyAdvice(
   const limit = limits.find(({ count }) => count === most);
   if (!limit || most === 0) return 'Nothing on this route sells well enough right now. Try another pair of hubs.';
   return limit.text(most === 1, `${formatNumber(most)} ${most === 1 ? 'trade' : 'trades'}`);
+}
+
+/** As in "12 days of sales", with a decimal below 10. */
+export function daysOfSales(days: number): string {
+  const text = shortDays(days);
+  return `${text} ${text === '1' ? 'day' : 'days'} of sales`;
+}
+
+function shortDays(days: number): string {
+  return formatNumber(Number(days.toFixed(days < 10 ? 1 : 0)));
 }
 
 function unitCost({ levels }: Line): number {
