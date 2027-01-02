@@ -226,6 +226,16 @@ test('shows the trades left out, and why', async ({ page }) => {
   await expect(others.locator('.item-name').nth(20)).toBeFocused();
 });
 
+test('other trades fit a narrow screen, and one zoomed to 200%', async ({ page }) => {
+  await plan(page);
+  await page.locator('summary', { hasText: 'Other trades' }).click();
+  await expect(page.getByRole('table', { name: 'Other trades' })).toBeVisible();
+  for (const width of [320, 375, 640]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expectNoSidewaysScroll(page);
+  }
+});
+
 test.describe('taking the plan away', () => {
   const status = (page: Page) => page.locator('app-trip-actions [aria-live]');
 

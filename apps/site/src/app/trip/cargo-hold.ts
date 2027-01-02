@@ -55,11 +55,11 @@ function volumeOf(lines: Line[]): number {
       }
       @if (layout().small; as small) {
         <p class="hold-small" [style.flex-grow]="percent(small.volume)">
-          {{ number(small.count) }} small items, {{ number(small.volume) }} m³
+          {{ number(small.count) }} small items, {{ number(small.volume) }}&nbsp;m³
         </p>
       }
       @if (showsFree()) {
-        <p class="free" [style.flex-grow]="percent(layout().free)">{{ number(layout().free) }} m³ free</p>
+        <p class="free" [style.flex-grow]="percent(layout().free)">{{ number(layout().free) }}&nbsp;m³ free</p>
       }
     </div>
   `,

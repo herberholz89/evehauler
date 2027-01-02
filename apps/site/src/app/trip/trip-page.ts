@@ -24,6 +24,7 @@ import { SettingsService } from '../settings/settings.service';
 import type { Settings } from '../settings/settings.service';
 import { Clock } from '../shell/clock';
 import { CargoHold, holdLayout } from './cargo-hold';
+import { ColumnChoices } from './column-choices';
 import { HiddenTrades } from './hidden-trades';
 import { TripActions } from './trip-actions';
 import { emptyAdvice, leftOutText, routeText, warningText } from './trip-advice';
@@ -35,7 +36,7 @@ const MINUTE_MS = 60_000;
 
 @Component({
   selector: 'app-trip-page',
-  imports: [CargoHold, HiddenTrades, TripActions, TripForm, TripTable],
+  imports: [CargoHold, ColumnChoices, HiddenTrades, TripActions, TripForm, TripTable],
   template: `
     <h1>What should I haul?</h1>
     <app-trip-form (plan)="load()" />
@@ -140,10 +141,13 @@ const MINUTE_MS = 60_000;
             [link]="shown.link"
             [source]="shown.prices.source"
             [destination]="shown.prices.destination"
-            [settings]="shown.settings"
           />
         } @else {
           <p class="empty"><strong>No realistic trades fit these settings.</strong> {{ shown.advice }}</p>
+        }
+
+        @if (shown.trip.load.length > 0 || shown.others.length > 0) {
+          <app-column-choices [sell]="shown.settings.sell" />
         }
 
         @if (shown.others.length > 0) {

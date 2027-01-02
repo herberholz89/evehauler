@@ -87,6 +87,11 @@ describe('drawing', () => {
     await draw([line(1, 100)], cargoM3);
     expect(text(hold.querySelector('.free'))).toBe(free);
   });
+  test('a number stays with its m³ where a narrow part would split them', async () => {
+    await draw(lines(50), 10_000);
+    const parts = [...hold.querySelectorAll('p')].map((part) => part.textContent);
+    expect(parts).toEqual([expect.stringContaining('496\u00A0m³'), expect.stringContaining('\u00A0m³ free')]);
+  });
   test('choosing a box gives its type ID', async () => {
     await draw([line(7, 1), line(8, 2)], 10);
     const chosen: number[] = [];

@@ -937,6 +937,31 @@ describe('choosing columns', () => {
     expect(headings()).toEqual(ALL);
     expect(cells('Stock there')).toEqual(['50', '50', '400']);
   });
+  test('stay for the other trades when nothing is loaded, and go when there is no table', async () => {
+    const fake = new FakePrices();
+    fake.add(101, 'Contested', { updated24h: 10 });
+    await open(fake);
+    await plan();
+    const places = () => all('app-trip-actions, .empty, .column-choices, .others').map((one) => one.classList[0] ?? '');
+    expect(places()).toEqual(['', 'column-choices', 'others']);
+    await toggle('Columns');
+    await enter('Budget', '1');
+    expect(places()).toEqual(['empty', 'column-choices', 'others']);
+    expect(page.querySelector<HTMLDetailsElement>('.column-choices')!.open).toBe(true);
+    await toggle('Other trades');
+    await tick('Stock there');
+    expect(headings()).toEqual([...without('Stock there'), 'Why not loaded']);
+
+    fake.index.hubs.hek = { ...fake.index.hubs.hek!, file: 'hubs/hek/empty.json' };
+    fake.files.set('hubs/hek/empty.json', {
+      formatVersion: 1,
+      hub: 'hek',
+      dataTime: '2026-12-24T10:00:00Z',
+      items: {},
+    });
+    await enter('To', 'hek');
+    expect(places()).toEqual(['empty']);
+  });
   test('every one of them can be hidden, and an open item still fits the table', async () => {
     await plan();
     await click('Widget');

@@ -51,6 +51,7 @@ app-trip-form,
 app-cargo-hold,
 app-trip-table,
 app-trip-actions,
+app-column-choices,
 app-item-panel,
 app-hidden-trades,
 app-about-page,
@@ -902,6 +903,11 @@ dt {
   .load td {
     padding: 0;
     border: 0;
+  }
+
+  .load .reason {
+    grid-column: 1 / -1;
+    min-width: 0;
   }
 
   .load td[data-label] {

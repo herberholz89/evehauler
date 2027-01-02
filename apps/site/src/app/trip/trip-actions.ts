@@ -12,10 +12,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import type { HubFile, Line, TripSettings } from '@evehauler/trading';
-import { SettingsService } from '../settings/settings.service';
-import { canHide, columnsFor } from './trip-columns';
-import type { ColumnId } from './trip-columns';
+import type { HubFile, Line } from '@evehauler/trading';
 import { csvName, shoppingList, tripCsv } from './trip-export';
 
 type Copy = 'list' | 'link';
@@ -43,19 +40,6 @@ const RELEASE_AFTER_MS = 10_000;
         <textarea #box id="copy-text" readonly rows="5" [value]="text" (focus)="box.select()"></textarea>
       </div>
     }
-
-    <details class="column-choices">
-      <summary>Columns</summary>
-      <fieldset>
-        <legend class="unseen">Columns to show</legend>
-        @for (column of choices(); track column.id) {
-          <label>
-            <input type="checkbox" [checked]="!hidden().includes(column.id)" (change)="show(column.id, $event)" />
-            {{ column.name }}
-          </label>
-        }
-      </fieldset>
-    </details>
   `,
 })
 export class TripActions {
@@ -64,15 +48,10 @@ export class TripActions {
   readonly link = input.required<string>();
   readonly source = input.required<HubFile>();
   readonly destination = input.required<HubFile>();
-  readonly settings = input.required<TripSettings>();
 
-  readonly #service = inject(SettingsService);
   readonly #injector = inject(Injector);
   readonly #destroyRef = inject(DestroyRef);
   private readonly box = viewChild<ElementRef<HTMLTextAreaElement>>('box');
-
-  protected readonly choices = computed(() => columnsFor(this.settings().sell).filter(({ id }) => canHide(id)));
-  protected readonly hidden = computed(() => this.#service.settings().hiddenColumns);
 
   protected readonly texts = computed<Record<Copy, string>>(() => ({
     list: shoppingList(this.lines()),
@@ -123,9 +102,5 @@ export class TripActions {
     link.download = csvName(this.source(), this.destination());
     link.click();
     setTimeout(() => URL.revokeObjectURL(address), RELEASE_AFTER_MS);
-  }
-
-  protected show(column: ColumnId, event: Event): void {
-    this.#service.showColumn(column, (event.target as HTMLInputElement).checked);
   }
 }
