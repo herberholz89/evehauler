@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test as base } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -75,7 +76,7 @@ test('plans a trip, sorts it, opens an item and changes the budget', async ({ pa
   await expect(itemNames(page).first()).toHaveText('Breacher Pod Launcher Operation');
 
   // Worked out by hand in fixtures/README.md.
-  await page.getByRole('button', { name: 'Cryostatic Estimator' }).click();
+  await page.getByRole('button', { name: 'Cryostatic Estimator', exact: true }).click();
   const panel = page.locator('.panel');
   await expect(panel).toContainText('12,257,677.50 ISK');
   await expect(panel).toContainText('-59,230,000.00 ISK');
@@ -113,7 +114,7 @@ test('everything works with only the keyboard', async ({ page }) => {
   }
   await expect(itemNames(page).first()).toHaveText('Breacher Pod Launcher Operation');
 
-  const item = page.getByRole('button', { name: 'Cryostatic Estimator' });
+  const item = page.getByRole('button', { name: 'Cryostatic Estimator', exact: true });
   await tabTo(page, item);
   await page.keyboard.press('Enter');
   await expect(item).toHaveAttribute('aria-expanded', 'true');
@@ -127,6 +128,64 @@ test('everything works with only the keyboard', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(status(page)).toContainText('expected profit');
   await expect(profitOf(page)).not.toHaveText('104M ISK');
+});
+
+test('selling right away works from start to finish with only the keyboard', async ({ page }) => {
+  await page.goto('/');
+  await tabTo(page, page.getByLabel('From'));
+  await page.keyboard.type('Amarr');
+  await tabTo(page, page.getByLabel('To', { exact: true }));
+  await page.keyboard.type('Hek');
+  await tabTo(page, page.locator('summary', { hasText: 'Selling and route options' }));
+  await page.keyboard.press('Enter');
+  const sell = page.getByLabel("How I'll sell");
+  await tabTo(page, sell);
+  await page.keyboard.type('Sell');
+  await expect(sell).toHaveValue('now');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByRole('button', { name: 'Plan trip' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Sold to buy orders')).toBeVisible();
+
+  const box = page.getByRole('group', { name: 'Cargo hold' }).getByRole('button').first();
+  await tabTo(page, box);
+  const name = (await box.getAttribute('title'))?.replace(/, [\d.,]+ m³$/, '') ?? '';
+  await page.keyboard.press('Enter');
+  const item = page.getByRole('table', { name: 'The load' }).getByRole('button', { name, exact: true });
+  await expect(item).toBeFocused();
+  await expect(item).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.panel')).toContainText('Buy orders used in Hek');
+
+  await tabTo(page, page.getByRole('button', { name: 'Download CSV' }));
+  const waiting = page.waitForEvent('download');
+  await page.keyboard.press('Enter');
+  expect((await waiting).suggestedFilename()).toMatch(/^amarr-to-hek-/);
+  await tabTo(page, page.locator('summary', { hasText: 'Columns' }));
+  await page.keyboard.press('Enter');
+  await tabTo(page, page.getByLabel('Stock there'));
+  await page.keyboard.press('Space');
+  await expect(page.locator('[data-label="Stock there"]')).toHaveCount(0);
+});
+
+test('other and hidden trades open with only the keyboard', async ({ page }) => {
+  await plan(page);
+  await tabTo(page, page.locator('summary', { hasText: 'Other trades' }));
+  await page.keyboard.press('Enter');
+  const others = page.getByRole('table', { name: 'Other trades' });
+  const item = others.locator('.item-name').first();
+  await tabTo(page, item);
+  await page.keyboard.press('Enter');
+  await expect(item).toHaveAttribute('aria-expanded', 'true');
+  await expect(others.locator('.panel')).toBeVisible();
+  await tabTo(page, page.getByRole('button', { name: /^Show all/ }));
+  await page.keyboard.press('Enter');
+  await expect(others.locator('.item-name').nth(20)).toBeFocused();
+
+  const hidden = page.locator('.hidden-trades');
+  await tabTo(page, hidden.locator('summary', { hasText: 'rarely sells' }));
+  await page.keyboard.press('Enter');
+  await expect(hidden.locator('.hidden-items li').first()).toBeVisible();
 });
 
 test('a bad value is explained, and keeps the trip from being planned', async ({ page }) => {
@@ -151,6 +210,186 @@ test('the start page, options, plan and an open item have no accessibility probl
   await expectNoSidewaysScroll(page);
 });
 
+test('choosing a box in the cargo hold opens its item and moves the focus', async ({ page }) => {
+  await plan(page);
+  const box = page.getByRole('group', { name: 'Cargo hold' }).getByRole('button', { name: /^Cryostatic Estimator, / });
+  const item = page.getByRole('button', { name: 'Cryostatic Estimator', exact: true });
+  await expect(item).toHaveAttribute('aria-expanded', 'false');
+  await box.click();
+  await expect(item).toHaveAttribute('aria-expanded', 'true');
+  await expect(item).toBeFocused();
+  await expect(item).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.panel')).toContainText('12,257,677.50 ISK');
+  await expect(page.locator('.panel')).not.toContainText('Loading');
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+
+  await tabTo(page, box);
+  await page.keyboard.press('Enter');
+  await expect(item).toBeFocused();
+  await expect(item).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('sells right away, by the shortest route', async ({ page }) => {
+  const buyFiles: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('-buy.json')) buyFiles.push(request.url());
+  });
+  await page.goto('/');
+  await page.getByLabel('From').selectOption('Amarr');
+  await page.getByLabel('To', { exact: true }).selectOption('Hek');
+  await page.getByRole('button', { name: 'Plan trip' }).click();
+  await expect(page.getByText('Listed for sale')).toBeVisible();
+  await expect(page.getByText('21 jumps, all high-sec')).toBeVisible();
+  expect(buyFiles).toEqual([]);
+
+  await page.getByText('Selling and route options').click();
+  await page.getByLabel("How I'll sell").selectOption('Sell right away');
+  await expect(page.getByText('Sold to buy orders')).toBeVisible();
+  expect(buyFiles).toEqual([expect.stringContaining('/hubs/hek/')]);
+  await expect(page.getByLabel('I can update orders')).toHaveCount(0);
+  await page.getByLabel('Route', { exact: true }).selectOption('Shortest');
+  await expect(page.getByText('15 jumps, through low-sec (lowest 0.2)')).toBeVisible();
+
+  await itemNames(page).first().click();
+  const panel = page.locator('.panel');
+  await expect(panel).toContainText('Buy orders used in Hek');
+  await expect(panel).toContainText('None when selling to buy orders');
+  await expect(panel).not.toContainText('Loading');
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+});
+
+test('shows the trades left out, and why', async ({ page }) => {
+  await plan(page);
+  await page.locator('summary', { hasText: 'Other trades' }).click();
+  const others = page.getByRole('table', { name: 'Other trades' });
+  await expect(others.locator('.item-name')).toHaveCount(20);
+  await expect(others.locator('.reason').first()).toBeVisible();
+  await others.locator('.item-name').first().click();
+  await expect(others.locator('.panel')).not.toContainText('Loading');
+
+  const hidden = page.locator('.hidden-trades');
+  await hidden.locator('summary', { hasText: 'rarely sells' }).click();
+  await expect(hidden.locator('.hidden-items li').first()).toContainText(/sold on \d+ of the last 14 days/);
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+
+  await page.getByLabel('Budget, ISK').fill('200M');
+  await expect(profitOf(page)).not.toHaveText('104M ISK');
+  await expect(others).toBeVisible();
+  await expect(hidden.locator('.hidden-items')).toBeVisible();
+
+  await page.getByRole('button', { name: /^Show all/ }).click();
+  await expect(others.locator('.item-name').nth(20)).toBeFocused();
+});
+
+test('every list open at once has no accessibility problems', async ({ page }) => {
+  await plan(page);
+  const lists = page.locator('summary');
+  const count = await lists.count();
+  expect(count).toBeGreaterThan(5); // the options, columns, other trades and at least three reasons
+  for (let i = 0; i < count; i++) await lists.nth(i).click();
+  await expect(page.locator('details:not([open])')).toHaveCount(0);
+  await expect(page.locator('.hidden-items')).toHaveCount(count - 3);
+  for (const name of ['The load', 'Other trades']) {
+    const table = page.getByRole('table', { name });
+    await table.locator('.item-name').first().click();
+    await expect(table.locator('.panel')).not.toContainText('Loading');
+  }
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+});
+
+test('warnings have no accessibility problems', async ({ page }) => {
+  await page.goto('/haul/amarr/hek?sell=now&items=1');
+  await expect(page.locator('.warning')).toHaveText([/of what you'll spend/, /of the profit/]);
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+});
+
+test('other trades fit a narrow screen, and one zoomed to 200%', async ({ page }) => {
+  await plan(page);
+  await page.locator('summary', { hasText: 'Other trades' }).click();
+  await expect(page.getByRole('table', { name: 'Other trades' })).toBeVisible();
+  for (const width of [320, 375, 640]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expectNoSidewaysScroll(page);
+  }
+});
+
+test.describe('taking the plan away', () => {
+  const status = (page: Page) => page.locator('app-trip-actions [aria-live]');
+
+  test('downloads a CSV that a spreadsheet can open', async ({ page }) => {
+    await plan(page);
+    const waiting = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download CSV' }).click();
+    const download = await waiting;
+    expect(download.suggestedFilename()).toBe('jita-to-dodixie-2026-12-29T06-09.csv');
+    const lines = (await readFile(await download.path(), 'utf8')).split('\r\n');
+    expect(lines[0]).toBe('\uFEFFItem,Quantity,Buy at,Sell at,m³,Stock there,Competition,Profit,Cost');
+    expect(lines[1]).toMatch(/^Legion Propulsion - Wake Limiter,\d+,/);
+    expect(lines).toHaveLength(12);
+    // Worked out by hand in fixtures/README.md.
+    expect(lines.find((line) => line.startsWith('Cryostatic Estimator,17,'))).toMatch(/,Low,12257677\.5,59230000$/);
+  });
+
+  test('copies the shopping list and the link', async ({ page }) => {
+    // The page's own clipboard is replaced, so that nothing reaches the one on this computer.
+    await page.addInitScript(() => {
+      const copied: string[] = [];
+      const writeText = (text: string) => Promise.resolve(void copied.push(text));
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText } });
+      Object.assign(window, { copied });
+    });
+    await plan(page);
+    const button = page.getByRole('button', { name: 'Copy shopping list' });
+    await tabTo(page, button);
+    await page.keyboard.press('Enter');
+    await expect(status(page)).toHaveText('Shopping list copied');
+    await expect(button).toBeFocused();
+    await page.getByRole('button', { name: 'Copy link' }).click();
+    await expect(status(page)).toHaveText('Link copied');
+    const [list = '', link] = await page.evaluate(() => (window as unknown as { copied: string[] }).copied);
+    expect(list.split('\n')).toHaveLength(10);
+    expect(list).toContain('Cryostatic Estimator\t17');
+    expect(link).toBe(page.url());
+    await expectAccessible(page);
+  });
+
+  test('shows the text, selected, when the clipboard refuses', async ({ page }) => {
+    await page.addInitScript(() => {
+      const writeText = () => Promise.reject(new DOMException('no', 'NotAllowedError'));
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText } });
+    });
+    await plan(page);
+    await page.getByRole('button', { name: 'Copy link' }).click();
+    const box = page.getByLabel('Copy this text');
+    await expect(box).toBeFocused();
+    await expect(box).toHaveValue(page.url());
+    expect(await page.evaluate(() => getSelection()?.toString())).toBe(page.url());
+    await expectAccessible(page);
+    await expectNoSidewaysScroll(page);
+  });
+
+  test('hides a column in both tables, and remembers it', async ({ page }) => {
+    await plan(page);
+    await page.locator('summary', { hasText: 'Other trades' }).click();
+    const cells = page.locator('[data-label="Stock there"]');
+    await expect(cells).toHaveCount(30);
+    await page.locator('summary', { hasText: 'Columns' }).click();
+    await page.getByLabel('Stock there').uncheck();
+    await expect(cells).toHaveCount(0);
+    await expectAccessible(page);
+    await expectNoSidewaysScroll(page);
+
+    await page.reload();
+    await expect(itemNames(page).first()).toBeVisible();
+    await expect(cells).toHaveCount(0);
+  });
+});
+
 test('warns when prices are old', async ({ page }) => {
   await page.clock.setFixedTime('2026-12-29T06:35:00Z');
   await plan(page);
@@ -158,11 +397,35 @@ test('warns when prices are old', async ({ page }) => {
   await expectAccessible(page);
 });
 
+test('offers newer prices, and replaces the plan when asked', async ({ page }) => {
+  let looks = 0;
+  await page.route('**/prices/index.json', async (route) => {
+    const response = await route.fetch();
+    const index = (await response.json()) as { hubs: { jita: { dataTime: string } } };
+    if (++looks > 1) index.hubs.jita.dataTime = '2026-12-29T06:15:33.000Z';
+    await route.fulfill({ response, json: index });
+  });
+  await page.clock.setFixedTime('2026-12-29T06:17:00Z');
+  await plan(page);
+  const update = page.getByRole('button', { name: 'Update' });
+  await expect(page.getByText('Newer prices available')).toBeVisible();
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+
+  await tabTo(page, update);
+  await page.keyboard.press('Enter');
+  await expect(update).toHaveCount(0);
+  await expect(page.locator('#results-title')).toBeFocused();
+  await expect(status(page)).toContainText('10 items');
+  expect(looks).toBe(3); // the plan, the look and the update
+});
+
 test('explains when nothing fits', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Budget, ISK').fill('1');
   await page.getByRole('button', { name: 'Plan trip' }).click();
   await expect(page.getByText('No realistic trades fit these settings.', { exact: true })).toBeVisible();
+  await expect(page.getByText(/trades cost more than your budget\. The cheapest needs/)).toBeVisible();
   await expectAccessible(page);
 });
 
@@ -189,4 +452,95 @@ test('the other pages have no accessibility problems', async ({ page }) => {
   const missing = await page.goto('/no-such-page');
   expect(missing?.status()).toBe(404);
   await expectAccessible(page);
+});
+
+test.describe('a link to a trip', () => {
+  const TRIP = '/haul/amarr/hek?cargo=60000&budget=2000000000&sell=now&updates=rarely&items=10&return=10&route=short';
+  const heading = (page: Page) => page.locator('#results-title');
+
+  test('opens without a redirect and plans its trip', async ({ page }) => {
+    const warnings: string[] = [];
+    page.on('console', (message) => warnings.push(message.text()));
+    const downloads: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/prices/')) downloads.push(request.url());
+    });
+    const response = await page.goto(TRIP);
+    expect(response?.status()).toBe(200);
+    expect(response?.request().redirectedFrom()).toBeNull();
+    await expect(heading(page)).toHaveText('Amarr to Hek');
+    await expect(page.getByText('Sold to buy orders')).toBeVisible();
+    await expect(page.getByText('15 jumps, through low-sec (lowest 0.2)')).toBeVisible();
+    await expect(page).toHaveTitle('Amarr to Hek trip planner – EVE Hauler');
+    await expect(page.getByRole('link', { name: 'Trip planner' })).toHaveAttribute('aria-current', 'page');
+    expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(TRIP);
+    expect(downloads.filter((url) => url.endsWith('/index.json'))).toHaveLength(1);
+    expect(warnings).toEqual([]);
+    await expectAccessible(page);
+    await expectNoSidewaysScroll(page);
+  });
+
+  test('is made by planning, and comes back after visiting About', async ({ page }) => {
+    await page.goto('/');
+    const steps = await page.evaluate(() => history.length);
+    await expect(page.getByRole('button', { name: 'Plan trip' })).toBeVisible();
+    expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe('/');
+    await page.getByRole('button', { name: 'Plan trip' }).click();
+    await expect(heading(page)).toHaveText('Jita to Dodixie');
+    await page.getByLabel('To', { exact: true }).focus();
+    await page.getByLabel('To', { exact: true }).selectOption('Rens');
+    await expect(heading(page)).toHaveText('Jita to Rens');
+    await expect(page.getByLabel('To', { exact: true })).toBeFocused();
+    await page.getByLabel('Budget, ISK').fill('200M');
+    await expect(page).toHaveURL(/\/haul\/jita\/rens\?cargo=60000&budget=200000000&sell=list&/);
+    expect(await page.evaluate(() => history.length)).toBe(steps);
+    const profit = await profitOf(page).textContent();
+
+    await page.getByRole('link', { name: 'About', exact: true }).click();
+    await expect(page).toHaveTitle(/About/);
+    await page.goBack();
+    await expect(heading(page)).toHaveText('Jita to Rens');
+    await expect(page.getByLabel('Budget, ISK')).toHaveValue('200M');
+    await expect(profitOf(page)).toHaveText(profit ?? '');
+
+    await page.getByRole('link', { name: 'Trip planner' }).click();
+    await expect(page).toHaveURL('/');
+    await expect(heading(page)).toHaveCount(0);
+  });
+
+  test('leaves the saved settings alone', async ({ page }) => {
+    await page.goto('/');
+    await page.getByLabel('Budget, ISK').fill('500M');
+    await page.goto(TRIP);
+    await expect(page.getByLabel('Budget, ISK')).toHaveValue('2B');
+    await page.goto('/');
+    await expect(page.getByLabel('Budget, ISK')).toHaveValue('500M');
+    await expect(page.getByLabel('From')).toHaveValue('jita');
+  });
+
+  test('with a harmful or broken value shows the usual one and says so', async ({ page }) => {
+    let dialogs = 0;
+    page.on('dialog', (dialog) => {
+      dialogs++;
+      return dialog.dismiss();
+    });
+    await page.goto('/haul/jita/dodixie?budget=<img src=x onerror=alert(1)>&return=10%');
+    await expect(
+      page.getByText("This link had a budget and a minimum profit that can't be used, so the usual ones are shown."),
+    ).toBeVisible();
+    await expect(page.locator('.totals')).toBeVisible();
+    await expect(page.getByText('This plan uses current prices and your own skills')).toBeVisible();
+    await expect(page.getByLabel('Budget, ISK')).toHaveValue('2B');
+    await expect(page.locator('img')).toHaveCount(0);
+    expect(dialogs).toBe(0);
+    await expect(page).toHaveURL(/budget=2000000000&.*&return=10&/);
+    await expectAccessible(page);
+    await expectNoSidewaysScroll(page);
+  });
+
+  test('to a hub that does not exist is not found', async ({ page }) => {
+    const response = await page.goto('/haul/jita/perimeter');
+    expect(response?.status()).toBe(404);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
+  });
 });

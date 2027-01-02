@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { planTrip } from '../src/index.ts';
-import type { Trip, TripSettings } from '../src/index.ts';
+import type { BuyOrder, Trip, TripSettings } from '../src/index.ts';
 import { market } from './market.ts';
 import type { Goods } from './market.ts';
 import { settings } from './samples.ts';
@@ -25,6 +25,18 @@ test('cargo space limits quantity', () => {
 test('budget limits quantity', () => {
   // 40 at 100, then 5 at 110.
   expect(loaded(plan([{ typeId: 1 }], { budgetIsk: 4_600 }))).toEqual([[1, 45]]);
+});
+test('a budget can be used up exactly', () => {
+  // 63.70 + 2 × 68.00. Taking the costs off one by one leaves slightly less than 0.
+  const goods: Goods[] = [
+    { typeId: 1, from: { sell: [[63.7, 1]] } },
+    { typeId: 2, from: { sell: [[68, 2]] } },
+    { typeId: 3, from: { sell: [[72.8, 1]] } },
+  ];
+  expect(loaded(plan(goods, { budgetIsk: 199.7 }))).toEqual([
+    [2, 2],
+    [1, 1],
+  ]);
 });
 test('with one item allowed, the most profitable is picked', () => {
   const goods: Goods[] = [
@@ -68,21 +80,38 @@ test('ties go to the lower type ID', () => {
   expect(loaded(plan([{ typeId: 9 }, { typeId: 4 }], { maxItems: 1 }))).toEqual([[4, 60]]);
 });
 
-test('hidden trades are counted by reason', () => {
+test('hidden trades are listed by reason', () => {
   const trip = plan([
     { typeId: 1, to: { daysSold14: 2 } },
     { typeId: 2, to: { daysSold14: 2 } },
     { typeId: 3, to: { nearStock: 9_999 } },
     { typeId: 4, from: { sell: [[500, 10]] } },
   ]);
-  expect(trip.hidden).toEqual({
-    'rarely-sells': 2,
-    'stock-ahead': 1,
-    'high-price-only': 0,
-    'unclear-price': 0,
-    'too-slow': 0,
-    'low-return': 0,
+  const ids = Object.fromEntries(
+    Object.entries(trip.hidden).map(([reason, items]) => [reason, items.map((item) => item.typeId)]),
+  );
+  expect(ids).toEqual({
+    'rarely-sells': [1, 2],
+    'stock-ahead': [3],
+    'high-price-only': [],
+    'unclear-price': [],
+    'too-slow': [],
+    'low-return': [],
+    'minimum-too-high': [],
   });
+});
+
+test('items that could never fit say why', () => {
+  expect(plan([{ typeId: 1 }], { cargoM3: 1 }).others).toMatchObject([{ reason: 'too-big' }]);
+  expect(plan([{ typeId: 1 }], { budgetIsk: 99 }).others).toMatchObject([{ reason: 'too-expensive' }]);
+  // Competition is the first reason given.
+  expect(plan([{ typeId: 1, to: { updated24h: 10 } }], { cargoM3: 1 }).others).toMatchObject([{ reason: 'contested' }]);
+});
+
+test('no item disappears from a full market', () => {
+  const trip = plan(Array.from({ length: 11_000 }, (_, i) => ({ typeId: i + 1, to: { daysSold14: i % 2 ? 14 : 2 } })));
+  const hidden = Object.values(trip.hidden).flat();
+  expect(trip.load.length + trip.others.length + hidden.length).toBe(11_000);
 });
 
 test('an empty market gives an empty load', () => {
@@ -108,6 +137,8 @@ test('a bulky item is swapped out when smaller ones earn more together', () => {
 test.each([
   ['ten items', {}],
   ['fifty items on a large budget', { maxItems: 50, budgetIsk: 2e10 }],
+  ['selling to 20 buy orders an item', { sell: 'now' as const }],
+  ['selling fifty items to 20 buy orders each', { sell: 'now' as const, maxItems: 50, budgetIsk: 2e10 }],
 ])('plans a full market of 11,000 items quickly: %s', (_, change) => {
   let seed = 7;
   const random = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
@@ -115,11 +146,21 @@ test.each([
     const buy = 10 ** (2 + 6 * random());
     const sell = buy * (0.8 + 0.8 * random());
     const soldPerDay = 10 ** (3 * random());
+    const buyOrders = Array.from({ length: 20 }, (_, n): BuyOrder => {
+      const minimum = n % 4 === 3 ? 5 : 1;
+      return [sell * (1 - n / 100), minimum + ((i + n) % 10), minimum];
+    });
     return {
       typeId: i + 1,
       volume: 10 ** (-2 + 5 * random()),
       from: { sell: Array.from({ length: 15 }, (_, n) => [buy * (1 + n / 100), Math.ceil(50 * random())]) },
-      to: { sell: [[sell, 1 + Math.floor(random() * soldPerDay)]], usualPrice: sell, medianAverage: sell, soldPerDay },
+      to: {
+        sell: [[sell, 1 + Math.floor(random() * soldPerDay)]],
+        usualPrice: sell,
+        medianAverage: sell,
+        soldPerDay,
+        buy: buyOrders,
+      },
     };
   });
   const { items, from, to } = market(goods);

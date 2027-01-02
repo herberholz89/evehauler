@@ -1,5 +1,4 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
-import type { OnInit } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { brokerFeeRate, HUB_IDS, HUBS, priceChangeFee } from '@evehauler/trading';
 import type { HubFile, HubId, Line, TripSettings } from '@evehauler/trading';
 import { PriceService } from '../prices/price.service';
@@ -49,6 +48,14 @@ import { formatDays, formatExact, formatIsk, formatNumber } from '../settings/am
             </div>
           }
         </dl>
+        @if (sellsNow()) {
+          <h3>Buy orders used in {{ destinationName() }}</h3>
+          <ul class="orders">
+            @for (order of item.soldTo; track $index) {
+              <li>{{ number(order[1]) }} at {{ exact(order[0]) }} ISK</li>
+            }
+          </ul>
+        }
       </section>
 
       <section>
@@ -62,7 +69,7 @@ import { formatDays, formatExact, formatIsk, formatNumber } from '../settings/am
     </div>
   `,
 })
-export class ItemPanel implements OnInit {
+export class ItemPanel {
   readonly line = input.required<Line>();
   readonly source = input.required<HubFile>();
   readonly destination = input.required<HubFile>();
@@ -71,7 +78,9 @@ export class ItemPanel implements OnInit {
   readonly #prices = inject(PriceService);
   /** The hubs that aren't part of the trip, once downloaded. */
   readonly #others = signal<Partial<Record<HubId, HubFile | 'failed'>>>({});
+  #latestLoad = 0;
 
+  protected readonly sellsNow = computed(() => this.settings().sell === 'now');
   protected readonly number = formatNumber;
   protected readonly exact = formatExact;
   protected readonly sourceName = computed(() => HUBS[this.source().hub].name);
@@ -82,11 +91,14 @@ export class ItemPanel implements OnInit {
     const units = formatNumber(quantity);
     const row = (name: string, amount: number, note: string) => ({ name, amount: `${formatExact(amount)} ISK`, note });
     const percent = (part: number) => `${formatNumber((100 * part) / sales)}% of the sale`;
+    const feeNote = brokerFee === 100 ? 'The smallest fee for an order' : percent(brokerFee);
     return [
-      row('Sale', sales, `${units} at ${formatExact(sellPrice)}`),
+      row('Sale', sales, `${units} at ${formatExact(sellPrice)}${this.sellsNow() ? ' on average' : ''}`),
       row('Purchase', -cost, `${units} at ${formatExact(averageBuy)} on average`),
       row('Sales tax', -salesTax, percent(salesTax)),
-      row('Broker fee', -brokerFee, brokerFee === 100 ? 'The smallest fee for an order' : percent(brokerFee)),
+      this.sellsNow()
+        ? row('Broker fee', 0, 'None when selling to buy orders')
+        : row('Broker fee', -brokerFee, feeNote),
       row('Profit', profit, `${formatNumber((100 * profit) / cost)}% return on cost`),
     ];
   });
@@ -107,12 +119,9 @@ export class ItemPanel implements OnInit {
 
   protected readonly facts = computed(() => {
     const line = this.line();
-    const { skills, standings } = this.settings();
     const there = this.destination().items[line.item.typeId];
     const cheapest = there?.sell[0]?.[0];
-    const rate = brokerFeeRate(skills.brokerRelations, standings);
-    const change = priceChangeFee(line.sales, line.sales, rate, skills.advancedBrokerRelations);
-    return [
+    const facts = [
       { name: 'Sold a day', value: `${formatNumber(there?.soldPerDay ?? 0)} across the region` },
       { name: 'Cheapest now', value: cheapest === undefined ? 'None on sale' : formatIsk(cheapest) },
       { name: 'Usual price', value: formatIsk(there?.usualPrice ?? 0) },
@@ -120,15 +129,34 @@ export class ItemPanel implements OnInit {
         name: 'Orders updated',
         value: `${there?.updated3h ?? 0} in 3 hours, ${there?.updated24h ?? 0} in 24 hours`,
       },
+    ];
+    if (this.sellsNow()) return facts;
+
+    const { skills, standings } = this.settings();
+    const rate = brokerFeeRate(skills.brokerRelations, standings);
+    const change = priceChangeFee(line.sales, line.sales, rate, skills.advancedBrokerRelations);
+    return [
+      ...facts,
       { name: 'Expected time to sell', value: formatDays(line.daysToSell) },
       { name: 'One price change costs', value: formatIsk(change) },
     ];
   });
 
-  ngOnInit(): void {
-    const onTrip: HubId[] = [this.source().hub, this.destination().hub];
+  constructor() {
+    // Runs again when the trip's prices are replaced, so that all five hubs are equally new.
+    effect(() => {
+      const onTrip = [this.source().hub, this.destination().hub];
+      untracked(() => this.#loadOthers(onTrip));
+    });
+  }
+
+  /** What is shown for each hub stays in place until its answer arrives. */
+  #loadOthers(onTrip: HubId[]): void {
+    const load = ++this.#latestLoad;
     for (const id of HUB_IDS.filter((hub) => !onTrip.includes(hub))) {
-      const keep = (file: HubFile | 'failed') => this.#others.update((others) => ({ ...others, [id]: file }));
+      const keep = (file: HubFile | 'failed') => {
+        if (load === this.#latestLoad) this.#others.update((others) => ({ ...others, [id]: file }));
+      };
       this.#prices.hub(id).then(keep, () => keep('failed'));
     }
   }

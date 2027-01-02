@@ -1,4 +1,4 @@
-import { HUB_IDS, HUBS } from '@evehauler/trading';
+import { HUB_IDS, HUBS, parseBuyFile } from '@evehauler/trading';
 import type { HubId, PriceIndex, StaticFile } from '@evehauler/trading';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { newState, runCycle } from '../src/cycle.ts';
@@ -54,6 +54,15 @@ test('one cycle publishes every hub, the item file and the daily stock', async (
   expect(Object.keys(index().hubs).sort()).toEqual([...HUB_IDS].sort());
   expect(store.files.has('static.json')).toBe(true);
   expect(store.files.has('stock/hek/2026-12-24.json')).toBe(true);
+});
+
+test('buy orders are published beside the hub file', async () => {
+  const location_id = HUBS.jita.stationId;
+  esi.pages[regionOf('jita')] = [[order(1, { location_id }), order(2, { location_id, is_buy_order: true, price: 90 })]];
+  await runCycle(deps);
+  const { file, buyFile } = index().hubs.jita!;
+  expect(JSON.parse(store.files.get(file)!.body)).toMatchObject({ items: { '34': { buy: [] } } });
+  expect(parseBuyFile(JSON.parse(store.files.get(buyFile!)!.body)).items['34']).toHaveLength(1);
 });
 
 test('no region is requested before its data expires', async () => {
@@ -144,6 +153,15 @@ describe('when something fails', () => {
     const { hubs } = await runCycle(deps);
     expect(hubs.jita).toEqual({ result: 'failed', reason: 'Bad prices for item 34' });
     expect(hubs.amarr).toMatchObject({ result: 'published' });
+    expect(index().hubs.jita).toEqual(before);
+  });
+  test('buy orders the site would refuse are not published', async () => {
+    keepRefreshing();
+    await runCycle(deps);
+    const before = index().hubs.jita;
+    esi.pages[regionOf('jita')] = [[order(1, { is_buy_order: true, price: 0 })]];
+    const { hubs } = await runCycle(deps);
+    expect(hubs.jita).toEqual({ result: 'failed', reason: 'Bad buy orders for item 34' });
     expect(index().hubs.jita).toEqual(before);
   });
   test('an interrupted upload leaves the last good prices in place', async () => {

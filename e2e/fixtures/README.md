@@ -9,9 +9,11 @@ Real prices from two times of day, trimmed to about 90 items each. They are in t
 
 Sales history for both runs up to 28 December 2026. Each sample keeps every item planned from Jita to Dodixie with the default settings at the time, which had a 5% minimum return, the 40 best left out, and up to six for each reason a trade is hidden. At that minimum, the plan from the trimmed files is identical to the plan from the full ones. At today's 10% default, this was checked again for `quiet` only.
 
-`packages/trading/test/sample.test.ts` locks both plans. If a trading rule changes on purpose, work the three items below out again before changing that test.
+The buy orders are in the files ending in `-buy.json`, for the items each hub file already had. Both samples take them from EVE Ref, through the same summarising code. For `busy` it is the same copy as the prices. For `quiet` it is the copy saved on 29 December 2026 at 06:15, so those buy orders were saved a few minutes apart from the prices, and up to 7 minutes later. The items were chosen for listing, so a plan that sells right away earns less here than with the full files.
 
-## Three items worked out by hand
+`packages/trading/test/sample.test.ts` locks the plans. If a trading rule changes on purpose, work the items below out again before changing that test.
+
+## Three listed items worked out by hand
 
 Default settings: Jita to Dodixie, 60,000 m³, 2B ISK, 10% minimum return, no skills or standings. So sales tax is 7.5%, the broker fee is 3%, and 89.5% of a sale is kept. The formulas are in sections 5.2 to 5.5 of the design.
 
@@ -65,3 +67,39 @@ Medium competition, which counts for half when choosing the load but never chang
 | **Profit**        | 305,280,000 − 22,896,000 − 9,158,400 − 254,240,000 | **18,985,600** |
 | Days to sell      | (0 + 8) ÷ 13.63                                    | 0.59           |
 | Competition       | 5 orders updated in 24 hours                       | Medium         |
+
+## Two items sold right away, worked out by hand
+
+Both are from `busy`, sold to buy orders on arrival: 60,000 m³, 2B ISK, no skills. There is no broker fee, so 92.5% of a sale is kept after the 7.5% sales tax. Jita to Amarr has no item of either kind: its only two trades are one unit each.
+
+### Liquid Ozone, Jita to Dodixie
+
+Limited by the buy order, not by stock. Default 10% minimum return.
+
+| Step              | Working                                                                       | Result           |
+| ----------------- | ----------------------------------------------------------------------------- | ---------------- |
+| Buy orders        | 93,722 at 100. The next pays 88.03 × 0.925 = 81.43, below the cheapest, 81.82 | 1 order          |
+| Most worth buying | Jita orders below 100 × 0.925 = 92.50                                         | all 22,370,962   |
+| Quantity          | lowest of 93,722 wanted, 22,370,962 listed and 60,000 ÷ 0.4 = 150,000         | 93,722           |
+| Purchase          | 408 × 81.82 + 93,314 × 81.83                                                  | 7,669,267.18     |
+| Sale              | 93,722 × 100                                                                  | 9,372,200        |
+| Sales tax         | 9,372,200 × 0.075                                                             | 702,915          |
+| **Profit**        | 9,372,200 − 702,915 − 7,669,267.18                                            | **1,000,017.82** |
+| Return            | 1,000,017.82 ÷ 7,669,267.18                                                   | 13.0%            |
+| Competition       | 2 orders updated in 24 hours                                                  | Low              |
+
+### Pyerite, Amarr to Jita
+
+Sold to two buy orders. It returns 2.8% of its cost, so it is planned with a 2% minimum return, and as the only item in the load. This is the first hub pair with an item that sells to two orders. No pair in `busy` has one at the default 10%.
+
+| Step               | Working                                                               | Result           |
+| ------------------ | --------------------------------------------------------------------- | ---------------- |
+| Quantity           | 60,000 ÷ 0.01, fewer than the 120,056,546 listed at 12.81             | 6,000,000        |
+| First order        | all 2,775,639 at 14.24, which keeps 14.24 × 0.925 = 13.17 a unit      | 2,775,639        |
+| Second order       | the other 3,224,361 of 102,986,476 at 14.23, which keeps 13.16 a unit | 3,224,361        |
+| Purchase           | 6,000,000 × 12.81                                                     | 76,860,000       |
+| Sale               | 2,775,639 × 14.24 + 3,224,361 × 14.23 = 39,525,099.36 + 45,882,657.03 | 85,407,756.39    |
+| Sales tax          | 85,407,756.39 × 0.075                                                 | 6,405,581.73     |
+| **Profit**         | 85,407,756.39 − 6,405,581.73 − 76,860,000                             | **2,142,174.66** |
+| Average sale price | 85,407,756.39 ÷ 6,000,000                                             | 14.23            |
+| Competition        | 8 orders updated in 24 hours                                          | Medium           |

@@ -8,6 +8,7 @@ const UNITS: [suffix: string, size: number][] = [
 ];
 const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const upToCents = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const everyDigit = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 20 });
 const cents = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const threeDigits = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 });
 const oneDecimal = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -29,6 +30,18 @@ export function amountText(value: number): string {
   const short = `${Number((value / size).toFixed(3))}${suffix}`;
   if (suffix && parseAmount(short) === value) return short;
   return formatNumber(value);
+}
+
+/** Accepts plain numbers such as 10, 2.5 and -3. */
+export function parseNumber(text: string): number | null {
+  // A minus sign copied from the game or a document may not be a plain hyphen.
+  const plain = text.trim().replace(/^[−–]/, '-');
+  return /^[+-]?\d+(\.\d+)?$/.test(plain) ? Number(plain) : null;
+}
+
+/** Every digit and nothing else, so that it reads back as the same number. */
+export function formatPlain(value: number): string {
+  return everyDigit.format(value);
 }
 
 export function formatNumber(value: number): string {

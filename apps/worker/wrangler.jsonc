@@ -8,6 +8,8 @@
   "assets": {
     "directory": "../site/dist/site/browser",
     "not_found_handling": "404-page",
+    // Links open without a redirect to an address that ends in a slash.
+    "html_handling": "drop-trailing-slash",
     "run_worker_first": ["/prices/*"],
   },
   "r2_buckets": [{ "binding": "PRICES", "bucket_name": "evehauler-prices" }],

@@ -32,7 +32,7 @@ Commands that start with `npx wrangler` run on your own computer, from `apps/wor
 3. Under **R2 → Manage API tokens**, create an **Account API token** called `refresh-job` with **Object Read & Write**, applied to the `evehauler-prices` bucket only. Keep its access key ID, secret access key and S3 endpoint for the **Server** section.
 4. Under **Notifications → Add → Budget Alert**, set an alert at $1 or the lowest amount allowed. This site should cost nothing, so any charge is worth knowing about. The alert covers the whole account, can arrive a day late, and doesn't stop usage or charges. See [Cloudflare's guide](https://developers.cloudflare.com/billing/manage/budget-alerts/).
 
-   Cloudflare's guides don't mention an alert for getting close to R2's free allowance, so look at R2's usage after the first day and then about once a month. Each month 10 GB of storage, 1 million writes (Class A) and 10 million reads (Class B) are free. Expect under 1 GB and about 130,000 writes.
+   Cloudflare's guides don't mention an alert for getting close to R2's free allowance, so look at R2's usage after the first day and then about once a month. Each month 10 GB of storage, 1 million writes (Class A) and 10 million reads (Class B) are free. Expect under 1 GB and about 175,000 writes: each refresh of a hub writes its price file, its buy orders and the index, and lists the hub's folder, which also counts as a write.
 
 5. Deploy once with your own login. This creates the `evehauler` Worker, which has to exist before a key can be limited to it. Run the first command in the main folder and the second in `apps/worker`.
 
@@ -165,6 +165,8 @@ The job used up to 442 MB in a test with the 650 MB limit. If the job keeps rest
 
 ### 6. Deploy the site
 
+If a release also changes the refresh job, update the job first with step 5, and wait for a round where all five hubs say `published`. Otherwise the site may look for files that aren't there yet.
+
 On GitHub, open **Actions → Deploy → Run workflow** on `main`. It runs every check first and stops if one fails. Then open the address it prints, and plan a trip.
 
 If Cloudflare refuses the token, check that its scope still names `evehauler`. Don't widen it to the whole account. You can always deploy with your own login, as in **Cloudflare** step 5.
@@ -245,16 +247,21 @@ cd /opt/evehauler && sudo git log --oneline -10
 sudo git checkout <commit>
 ```
 
-Then repeat step 5 without `git pull`.
+Then repeat step 5 without `git pull`. A version from before "Sell right away" publishes no buy orders, so that choice says prices can't be loaded until the job is up to date again.
 
-**Bad prices.** The last 12 versions of each hub are kept, which is about an hour. Stop the job first, or it replaces your change.
+**Bad prices.** The last 12 versions of each hub are kept, which is about an hour. Each version is two files named after the time of their data, such as `2026-12-29T06-10-33Z.json` for the prices and `2026-12-29T06-10-33Z-buy.json` for the buy orders. Always change both together. Stop the job first, or it replaces your change.
 
 1. `sudo docker stop evehauler-refresh`
-2. On Cloudflare, open the bucket's `hubs/<hub>/` folder, and pick the last good file. Its name is the time of its data.
-3. Fetch the index, set that hub's `file` and `dataTime` to match the good file, and put it back:
+2. On Cloudflare, open the bucket's `hubs/<hub>/` folder, and pick the last good version. Check that both of its files are there.
+3. Fetch the index:
 
    ```bash
    npx wrangler r2 object get evehauler-prices/index.json --file index.json --remote
+   ```
+
+   Edit `index.json`. For that hub, set `file` to the price file, `buyFile` to the buy orders, both starting with `hubs/<hub>/`, and `dataTime` to the `dataTime` inside the price file. Save it, then put it back:
+
+   ```bash
    npx wrangler r2 object put evehauler-prices/index.json --file index.json --content-type application/json --remote
    ```
 

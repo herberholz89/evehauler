@@ -359,17 +359,20 @@ To avoid waiting weeks for usual stock, the first records are filled in from EVE
 
 | File | Contents | Changes |
 |---|---|---|
-| **Index** | Current file name, data time and check result for each hub | Every refresh; cached for 30 seconds at most |
-| **Hub prices** | For each item: up to 15 sell and 10 buy price levels, usual price, units sold a day, days sold, fair and usual stock, updates in 3 and 24 hours | Every refresh; each version gets a new name and is never edited |
+| **Index** | Current hub and buy file names, data time and check result for each hub | Every refresh; cached for 30 seconds at most |
+| **Hub prices** | For each item: up to 15 sell price levels, usual price, units sold a day, days sold, fair and usual stock, updates in 3 and 24 hours. Its list of buy orders is published empty | Every refresh; each version gets a new name and is never edited |
+| **Buy orders** | For each item: up to 20 single buy orders that reach the hub, highest price first, each with its price, units left and minimum. Orders with fewer units left than their minimum are left out | With the hub prices, named after them with `-buy` added |
 | **Items** | Name, packaged volume, whether it can be manufactured | When game data changes |
 | **Routes** | Jumps and lowest security for each hub pair | When game data changes |
 | **Stock history** | One small file per hub per day | Daily |
 
-Hub price files include only items sold on at least 10 of the last 30 days in one of the five regions. Measured this way, all five hubs come to about 1.7 MB compressed, and one trip downloads 0.3 to 1.15 MB.
+Hub price and buy files include only items sold on at least 10 of the last 30 days in one of the five regions. Buy orders have their own file so that only visitors who sell right away download them.
+
+Measured on 1 January 2027, compressed: the five hub price files come to 1.77 MB, each 0.24 to 0.47 MB, and a trip downloads two of them. The five buy files come to 0.97 MB, each 0.08 to 0.44 MB.
 
 If the price levels in the file run out before the quantity is filled, the planner uses only what is listed. It never assumes more stock at the same price.
 
-The last 12 versions of each hub file are kept, about an hour, so a bad release can be rolled back **(call)**. Every file carries a format version. The site refuses a version it doesn't understand and asks the visitor to reload.
+The last 12 versions of each hub file and its buy file are kept, about an hour, so a bad release can be rolled back **(call)**. Every file carries a format version. The site refuses a version it doesn't understand and asks the visitor to reload.
 
 ### 6.5 Links and saved settings
 
@@ -383,9 +386,11 @@ Settings, skills and build costs are stored only in the visitor's browser.
 |---|---|---|
 | Oracle server | 2 processors, 12 GB of memory | One small server |
 | Cloudflare static pages | Unlimited | All pages |
-| Cloudflare R2 | 10 GB, 1M writes, 10M reads a month | Under 1 GB, about 60,000 writes, about 3 reads a visit |
-| Cloudflare Workers | 100,000 requests a day | Counts and feedback; also price files on a free address, enough for about 33,000 visits a day |
+| Cloudflare R2 | 10 GB, 1M writes, 10M reads a month | Under 1 GB, about 175,000 writes, 4 reads for a first plan and more as below |
+| Cloudflare Workers | 100,000 requests a day | Counts and feedback; also price files on a free address, enough for at most about 25,000 one-plan visits a day |
 | Cloudflare D1 | 100,000 row writes a day | A handful per visitor each month |
+
+A first plan makes 4 price requests: the index, the items and two hubs. Buy orders add 1, the first opened item adds up to 3 for the other hubs, and looking for newer prices adds more. Each is one Worker request and one R2 read.
 
 **Rule:** no feature in the first release may depend on a paid service.
 

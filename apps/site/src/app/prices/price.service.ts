@@ -1,6 +1,13 @@
 import { inject, Injectable, InjectionToken, signal } from '@angular/core';
-import { FileFormatError, parseHubFile, parsePriceIndex, parseStaticFile } from '@evehauler/trading';
-import type { HubFile, HubId, PriceIndex, StaticFile } from '@evehauler/trading';
+import {
+  FileFormatError,
+  parseBuyFile,
+  parseHubFile,
+  parsePriceIndex,
+  parseStaticFile,
+  withBuyOrders,
+} from '@evehauler/trading';
+import type { BuyFile, HubFile, HubId, PriceIndex, StaticFile, TripSettings } from '@evehauler/trading';
 
 /** Fetches a published file by its key, such as `index.json`. */
 export type PriceFetch = (key: string, init?: RequestInit) => Promise<Response>;
@@ -22,9 +29,22 @@ export class PriceError extends Error {
 }
 
 export interface RoutePrices {
+  /** How the goods are sold. For `now`, the destination carries its buy orders. */
+  sell: TripSettings['sell'];
   source: HubFile;
   destination: HubFile;
   statics: StaticFile;
+}
+
+/** When a route's prices were current, which is the older time of its two hubs. */
+export function olderTime({ source, destination }: RoutePrices): string {
+  const [a, b] = [source.dataTime, destination.dataTime];
+  return Date.parse(a) < Date.parse(b) ? a : b;
+}
+
+interface Download<T> {
+  key: string;
+  file: Promise<T>;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -34,17 +54,22 @@ export class PriceService {
   #index: Promise<PriceIndex> | null = null;
   #statics: Promise<StaticFile> | null = null;
   /** The latest file downloaded for each hub. */
-  readonly #hubs = new Map<HubId, { key: string; file: Promise<HubFile> }>();
+  readonly #hubs = new Map<HubId, Download<HubFile>>();
+  readonly #buys = new Map<HubId, Download<BuyFile>>();
 
   /** When the prices on screen were current. With two hubs, the older time. */
   readonly dataTime = this.#dataTime.asReadonly();
 
   /** Checks for newer prices, then downloads only what has changed. */
-  async load(from: HubId, to: HubId): Promise<RoutePrices> {
+  async load(from: HubId, to: HubId, sell: TripSettings['sell']): Promise<RoutePrices> {
     return this.#explain(async () => {
       void this.#readIndex(); // used, and any failure reported, by the lines below
-      const [source, destination, statics] = await Promise.all([this.#hub(from), this.#hub(to), this.#readStatics()]);
-      return { source, destination, statics };
+      const [source, destination, statics] = await Promise.all([
+        this.#hub(from),
+        sell === 'now' ? this.#hubWithBuyOrders(to) : this.#hub(to),
+        this.#readStatics(),
+      ]);
+      return { sell, source, destination, statics };
     });
   }
 
@@ -53,32 +78,69 @@ export class PriceService {
     return this.#explain(() => this.#hub(id));
   }
 
-  /** Call when a route's prices are put on screen. */
-  show({ source, destination }: RoutePrices): void {
-    const [a, b] = [source.dataTime, destination.dataTime];
-    this.#dataTime.set(Date.parse(a) < Date.parse(b) ? a : b);
+  /**
+   * Whether either hub has newer prices than these. Only looks: an item opened afterwards still gets
+   * prices as of the last load. The browser may answer from a copy up to 30 seconds old, as for a load.
+   */
+  async isNewer({ source, destination }: RoutePrices): Promise<boolean> {
+    try {
+      const { hubs } = parsePriceIndex(await this.#read('index.json'));
+      return [source, destination].some(({ hub, dataTime }) => {
+        const latest = hubs[hub]?.dataTime;
+        return latest !== undefined && Date.parse(latest) > Date.parse(dataTime);
+      });
+    } catch {
+      return false;
+    }
   }
 
-  async #hub(id: HubId): Promise<HubFile> {
+  /** Call when a route's prices are put on screen. */
+  show(prices: RoutePrices): void {
+    this.#dataTime.set(olderTime(prices));
+  }
+
+  #hub(id: HubId): Promise<HubFile> {
+    return this.#fromIndex((index) => this.#hubFile(id, index));
+  }
+
+  #hubWithBuyOrders(id: HubId): Promise<HubFile> {
+    return this.#fromIndex(async (index) => {
+      const [file, buy] = await Promise.all([this.#hubFile(id, index), this.#buyFile(id, index)]);
+      if (buy.hub !== file.hub) throw new Error(`The buy orders for ${id} belong to ${buy.hub}`);
+      return withBuyOrders(file, buy);
+    });
+  }
+
+  async #fromIndex(read: (index: PriceIndex) => Promise<HubFile>): Promise<HubFile> {
     const index = this.#index ?? this.#readIndex();
     try {
-      return await this.#hubFile(id, await index);
+      return await read(await index);
     } catch (error) {
       if (!(error instanceof MissingFile)) throw error;
       // Old versions are deleted after about an hour, so this index is out of date.
       const newer = this.#index === index ? this.#readIndex({ cache: 'no-cache' }) : this.#index;
-      return await this.#hubFile(id, await (newer ?? this.#readIndex()));
+      return await read(await (newer ?? this.#readIndex()));
     }
   }
 
   async #hubFile(id: HubId, index: PriceIndex): Promise<HubFile> {
     const key = index.hubs[id]?.file;
     if (!key) throw new Error(`There are no prices for ${id} yet`);
-    const known = this.#hubs.get(id);
+    return this.#download(this.#hubs, id, key, parseHubFile);
+  }
+
+  async #buyFile(id: HubId, index: PriceIndex): Promise<BuyFile> {
+    const key = index.hubs[id]?.buyFile;
+    if (!key) throw new Error(`There are no buy orders for ${id} yet`);
+    return this.#download(this.#buys, id, key, parseBuyFile);
+  }
+
+  #download<T>(kept: Map<HubId, Download<T>>, id: HubId, key: string, parse: (value: unknown) => T): Promise<T> {
+    const known = kept.get(id);
     if (known?.key === key) return known.file;
-    const file = this.#read(key).then(parseHubFile);
-    this.#hubs.set(id, { key, file });
-    return this.#forgetOnFailure(file, () => this.#hubs.get(id)?.file === file && this.#hubs.delete(id));
+    const file = this.#read(key).then(parse);
+    kept.set(id, { key, file });
+    return this.#forgetOnFailure(file, () => kept.get(id)?.file === file && kept.delete(id));
   }
 
   #readIndex(init?: RequestInit): Promise<PriceIndex> {

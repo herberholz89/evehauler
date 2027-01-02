@@ -2,7 +2,7 @@
 
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { parseHubFile, parsePriceIndex, parseStaticFile, planTrip } from '../src/index.ts';
+import { parseBuyFile, parseHubFile, parsePriceIndex, parseStaticFile, planTrip, withBuyOrders } from '../src/index.ts';
 import type { HubId, Trip, TripSettings } from '../src/index.ts';
 
 const settings: TripSettings = {
@@ -12,20 +12,22 @@ const settings: TripSettings = {
   budgetIsk: 2e9,
   maxItems: 10,
   minReturn: 0.1,
+  sell: 'list',
   updates: 'rarely',
   skills: { accounting: 0, brokerRelations: 0, advancedBrokerRelations: 0 },
   standings: { faction: 0, corporation: 0 },
 };
 
-function plan(sample: 'quiet' | 'busy', minReturn = settings.minReturn): Trip {
+function plan(sample: 'quiet' | 'busy', changes: Partial<TripSettings> = {}): Trip {
   const read = (file: string): unknown =>
     JSON.parse(readFileSync(new URL(`../../../e2e/fixtures/${sample}/${file}`, import.meta.url), 'utf8'));
   const index = parsePriceIndex(read('index.json'));
-  const hub = (id: HubId) => parseHubFile(read(index.hubs[id]!.file));
-  return planTrip(parseStaticFile(read('static.json')).items, hub('jita'), hub('dodixie'), {
-    ...settings,
-    minReturn,
-  });
+  const hub = (id: HubId) => {
+    const { file, buyFile } = index.hubs[id]!;
+    return withBuyOrders(parseHubFile(read(file)), parseBuyFile(read(buyFile!)));
+  };
+  const trip = { ...settings, ...changes };
+  return planTrip(parseStaticFile(read('static.json')).items, hub(trip.from), hub(trip.to), trip);
 }
 function line(trip: Trip, name: string) {
   const { item, quantity, cost, sellPrice, sales, salesTax, brokerFee, profit, daysToSell, competition } =
@@ -34,8 +36,8 @@ function line(trip: Trip, name: string) {
   return {
     quantity,
     sellPrice,
-    cost,
-    sales,
+    cost: cents(cost),
+    sales: cents(sales),
     salesTax: cents(salesTax),
     brokerFee: cents(brokerFee),
     profit: cents(profit),
@@ -44,6 +46,8 @@ function line(trip: Trip, name: string) {
     competition,
   };
 }
+const soldTo = (trip: Trip, name: string) => trip.load.find((one) => one.item.name === name)!.soldTo;
+const amarrToJita = { from: 'amarr', to: 'jita', sell: 'now', minReturn: 0.02, maxItems: 1 } as const;
 const summary = (trip: Trip) => trip.load.map((one) => `${one.quantity} ${one.item.name}: ${Math.round(one.profit)}`);
 
 test('matches the hand calculations for the quiet sample', () => {
@@ -76,7 +80,7 @@ test('matches the hand calculations for the quiet sample', () => {
 
 test('matches the hand calculation for the busy sample', () => {
   // It returns 7.5%, so it needs a lower minimum than the default.
-  expect(line(plan('busy', 0.05), 'Sisters Expanded Probe Launcher')).toEqual({
+  expect(line(plan('busy', { minReturn: 0.05 }), 'Sisters Expanded Probe Launcher')).toEqual({
     quantity: 8,
     sellPrice: 38_160_000,
     cost: 254_240_000,
@@ -88,6 +92,45 @@ test('matches the hand calculation for the busy sample', () => {
     daysToSell: 0.59,
     competition: 'Medium',
   });
+});
+
+test('matches the hand calculation for one buy order that runs out first', () => {
+  const trip = plan('busy', { sell: 'now' });
+  expect(line(trip, 'Liquid Ozone')).toEqual({
+    quantity: 93_722,
+    sellPrice: 100,
+    cost: 7_669_267.18,
+    sales: 9_372_200,
+    salesTax: 702_915,
+    brokerFee: 0,
+    profit: 1_000_017.82,
+    volume: 37_488.8,
+    daysToSell: 0,
+    competition: 'Low',
+  });
+  expect(soldTo(trip, 'Liquid Ozone')).toEqual([[100, 93_722]]);
+});
+
+test('matches the hand calculation for selling to two buy orders', () => {
+  // It returns 2.8%, so it needs a lower minimum than the default.
+  const trip = plan('busy', amarrToJita);
+  const { sellPrice, ...rest } = line(trip, 'Pyerite');
+  expect(sellPrice).toBeCloseTo(14.234626, 6);
+  expect(rest).toEqual({
+    quantity: 6_000_000,
+    cost: 76_860_000,
+    sales: 85_407_756.39,
+    salesTax: 6_405_581.73,
+    brokerFee: 0,
+    profit: 2_142_174.66,
+    volume: 60_000,
+    daysToSell: 0,
+    competition: 'Medium',
+  });
+  expect(soldTo(trip, 'Pyerite')).toEqual([
+    [14.24, 2_775_639],
+    [14.23, 3_224_361],
+  ]);
 });
 
 test('the whole plan for each sample stays the same', () => {
@@ -114,5 +157,19 @@ test('the whole plan for each sample stays the same', () => {
     '430 Republic Strategic Intel: 8509700',
     '1 ORE Ice Mining Laser: 7750800',
     "1 Poteque 'Prospector' Astrometric Acquisition AQ-706: 6163325",
+  ]);
+});
+
+test('the whole plan for selling to buy orders stays the same', () => {
+  expect(summary(plan('busy', { sell: 'now' }))).toEqual(['93722 Liquid Ozone: 1000018']);
+  expect(summary(plan('busy', amarrToJita))).toEqual(['6000000 Pyerite: 2142175']);
+  expect(summary(plan('busy', { ...amarrToJita, maxItems: 10 }))).toEqual([
+    '4499999 Pyerite: 1613049',
+    '12500 Kernite: 616243',
+    '1 Acceleration Control: 22',
+  ]);
+  expect(summary(plan('quiet', { from: 'amarr', to: 'hek', sell: 'now' }))).toEqual([
+    '150674 Phased Plasma S: 210944',
+    '1 Small F-S9 Regolith Compact Shield Extender: 198000',
   ]);
 });

@@ -6,6 +6,7 @@ import type { Env } from '../src/index.ts';
 const env = testEnv as unknown as Env;
 
 const HUB_KEY = 'hubs/jita/2026-12-24T10-00-00Z.json';
+const BUY_KEY = 'hubs/jita/2026-12-24T09-58-00Z-buy.json';
 const get = (path: string, init?: RequestInit) =>
   worker.fetch(new Request(`https://site.example${path}`, init) as never, env);
 
@@ -16,7 +17,14 @@ beforeEach(async () => {
 
 describe('serving prices', () => {
   beforeEach(async () => {
-    for (const key of ['index.json', 'static.json', HUB_KEY, 'monitor/state.json', 'stock/jita/2026-12-24.json']) {
+    for (const key of [
+      'index.json',
+      'static.json',
+      HUB_KEY,
+      BUY_KEY,
+      'monitor/state.json',
+      'stock/jita/2026-12-24.json',
+    ]) {
       await env.PRICES.put(key, JSON.stringify({ key }));
     }
   });
@@ -24,6 +32,7 @@ describe('serving prices', () => {
     ['index.json', 'public, max-age=30'],
     ['static.json', 'public, max-age=3600'],
     [HUB_KEY, 'public, max-age=31536000, immutable'],
+    [BUY_KEY, 'public, max-age=31536000, immutable'],
   ])('%s is served and cached with "%s"', async (key, cacheControl) => {
     const response = await get(`/prices/${key}`);
     expect(response.status).toBe(200);

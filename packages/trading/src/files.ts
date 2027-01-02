@@ -6,16 +6,17 @@ import type { HubId } from './hubs.ts';
 
 export const FORMAT_VERSION = 1;
 export const MAX_SELL_LEVELS = 15;
-export const MAX_BUY_LEVELS = 10;
+export const MAX_BUY_ORDERS = 20;
 
 /** Cheapest first. */
 export type SellLevel = [price: number, quantity: number];
-/** Highest first. */
-export type BuyLevel = [price: number, quantity: number, minQuantity: number];
+/** One order, not a merged price. Highest price first. */
+export type BuyOrder = [price: number, quantity: number, minQuantity: number];
 
 export interface ItemPrices extends SalesSummary {
   sell: SellLevel[];
-  buy: BuyLevel[];
+  /** Empty as published, until `withBuyOrders` fills it from the buy file. */
+  buy: BuyOrder[];
   /** Units within 2% of the cheapest price, from every order. */
   nearStock: number;
   /** Units at up to 1.2 times the usual price, from every order. */
@@ -33,8 +34,18 @@ export interface HubFile {
   items: Record<string, ItemPrices>;
 }
 
+/** Kept apart from the hub file, so that only visitors who want buy orders download them. */
+export interface BuyFile {
+  formatVersion: 1;
+  hub: HubId;
+  dataTime: string;
+  items: Record<string, BuyOrder[]>;
+}
+
 export interface PriceIndexEntry {
   file: string;
+  /** Missing from an index written before there were buy files. */
+  buyFile?: string;
   dataTime: string;
   publishedAt: string;
 }
@@ -92,12 +103,31 @@ export function parseHubFile(value: unknown): HubFile {
   return value as HubFile;
 }
 
+export function parseBuyFile(value: unknown): BuyFile {
+  const file = versioned(value, 'Buy file');
+  check(HUB_IDS.includes(file['hub'] as HubId), 'Buy file: unknown hub');
+  check(isTime(file['dataTime']), 'Buy file: bad data time');
+  const items = record(file['items'], 'Buy file items');
+  for (const typeId in items) check(isLevels(items[typeId], 3), `Bad buy orders for item ${typeId}`);
+  return value as BuyFile;
+}
+
+/** A copy of the hub file whose items carry their buy orders. */
+export function withBuyOrders(file: HubFile, buy: BuyFile): HubFile {
+  const items = Object.entries(file.items).map(([typeId, prices]) => [
+    typeId,
+    { ...prices, buy: buy.items[typeId] ?? [] },
+  ]);
+  return { ...file, items: Object.fromEntries(items) as HubFile['items'] };
+}
+
 export function parsePriceIndex(value: unknown): PriceIndex {
   const hubs = record(versioned(value, 'Index')['hubs'], 'Index hubs');
   for (const [hub, entry] of Object.entries(hubs)) {
     check(HUB_IDS.includes(hub as HubId), 'Index: unknown hub');
-    const { file, dataTime, publishedAt } = record(entry, `Index entry for ${hub}`);
-    check(typeof file === 'string' && /^hubs\/[a-z]+\/[\w-]+\.json$/.test(file), `Index: bad file name for ${hub}`);
+    const { file, buyFile, dataTime, publishedAt } = record(entry, `Index entry for ${hub}`);
+    check(isHubFileName(file), `Index: bad file name for ${hub}`);
+    check(buyFile === undefined || isHubFileName(buyFile), `Index: bad buy file name for ${hub}`);
     check(isTime(dataTime) && isTime(publishedAt), `Index: bad time for ${hub}`);
   }
   return value as PriceIndex;
@@ -132,10 +162,8 @@ function checkItemPrices(value: unknown, typeId: string): void {
   const prices = record(value, `Item ${typeId}`);
   const { sell, buy, usualStock } = prices;
   const good =
-    Array.isArray(sell) &&
-    sell.every((level) => isLevel(level, 2)) &&
-    Array.isArray(buy) &&
-    buy.every((level) => isLevel(level, 3)) &&
+    isLevels(sell, 2) &&
+    isLevels(buy, 3) &&
     (usualStock === null || isAmount(usualStock)) &&
     isAmount(prices['usualPrice']) &&
     isAmount(prices['medianAverage']) &&
@@ -149,8 +177,18 @@ function checkItemPrices(value: unknown, typeId: string): void {
   check(good, `Bad prices for item ${typeId}`);
 }
 
-function isLevel(value: unknown, length: number): boolean {
-  return Array.isArray(value) && value.length === length && value.every((part) => isAmount(part) && part > 0);
+/** A list of prices or orders, each `length` numbers above zero. */
+function isLevels(value: unknown, length: number): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (level) => Array.isArray(level) && level.length === length && level.every((part) => isAmount(part) && part > 0),
+    )
+  );
+}
+
+function isHubFileName(value: unknown): boolean {
+  return typeof value === 'string' && /^hubs\/[a-z]+\/[\w-]+\.json$/.test(value);
 }
 
 function isAmount(value: unknown): value is number {

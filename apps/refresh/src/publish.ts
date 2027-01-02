@@ -1,7 +1,7 @@
 /** Writes price files in an order that never leaves the site pointing at a missing or partial one. */
 
 import { parsePriceIndex, priceFileCaching } from '@evehauler/trading';
-import type { HubFile, HubId, PriceIndex, StaticFile } from '@evehauler/trading';
+import type { BuyFile, HubFile, HubId, PriceIndex, StaticFile } from '@evehauler/trading';
 import type { Store } from './store.ts';
 
 const VERSIONS_KEPT = 12;
@@ -18,17 +18,21 @@ export async function readIndex(store: Store): Promise<PriceIndex> {
 }
 
 /** Call for one hub at a time, because the index is read, changed and written back. */
-export async function publishHub(store: Store, file: HubFile, now: Date): Promise<void> {
-  const folder = `hubs/${file.hub}/`;
-  const key = `${folder}${file.dataTime.replace(/\.\d+Z$/, 'Z').replaceAll(':', '-')}.json`;
-  await put(store, key, JSON.stringify(file));
+export async function publishHub(store: Store, files: { prices: HubFile; buy: BuyFile }, now: Date): Promise<void> {
+  const { hub, dataTime } = files.prices;
+  const folder = `hubs/${hub}/`;
+  const version = `${folder}${dataTime.replace(/\.\d+Z$/, 'Z').replaceAll(':', '-')}`;
+  const file = `${version}.json`;
+  const buyFile = `${version}-buy.json`;
+  await put(store, buyFile, JSON.stringify(files.buy));
+  await put(store, file, JSON.stringify(files.prices));
 
   const index = await readIndex(store);
-  index.hubs[file.hub] = { file: key, dataTime: file.dataTime, publishedAt: now.toISOString() };
+  index.hubs[hub] = { file, buyFile, dataTime, publishedAt: now.toISOString() };
   await put(store, 'index.json', JSON.stringify(index));
 
   try {
-    await removeOldVersions(store, folder, key);
+    await removeOldVersions(store, folder, version);
   } catch {
     // The new prices are already live, and the next refresh clears up again.
   }
@@ -38,10 +42,12 @@ function put(store: Store, key: string, body: string): Promise<void> {
   return store.put(key, body, { cacheControl: priceFileCaching(key) });
 }
 
-/** Names hold the time of the data, so the newest sort last. */
+/** Names hold the time of the data, so the newest sort last. A hub file and its buy file share one. */
 async function removeOldVersions(store: Store, folder: string, current: string): Promise<void> {
-  const versions = (await store.list(folder)).sort();
-  for (const key of versions.slice(0, -VERSIONS_KEPT)) if (key !== current) await store.delete(key);
+  const keys = await store.list(folder);
+  const versionOf = (key: string) => key.replace(/(-buy)?\.json$/, '');
+  const kept = new Set([...new Set(keys.map(versionOf))].sort().slice(-VERSIONS_KEPT)).add(current);
+  for (const key of keys) if (!kept.has(versionOf(key))) await store.delete(key);
 }
 
 export async function publishStatic(store: Store, file: StaticFile): Promise<void> {

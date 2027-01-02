@@ -1,38 +1,37 @@
-import { Component, computed, input, linkedSignal, signal } from '@angular/core';
-import type { Competition, HubFile, Line, Trip, TripSettings } from '@evehauler/trading';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  linkedSignal,
+  signal,
+} from '@angular/core';
+import type { HubFile, Line, TripSettings } from '@evehauler/trading';
 import { formatIsk, formatNumber } from '../settings/amount';
 import { ItemPanel } from './item-panel';
+import { COLUMNS, columnsFor } from './trip-columns';
+import type { Column, ColumnId } from './trip-columns';
 
-type Column = 'name' | 'quantity' | 'buy' | 'sell' | 'volume' | 'stock' | 'competition' | 'profit';
 interface Sort {
-  column: Column;
+  column: ColumnId;
   up: boolean;
 }
-interface Row {
-  line: Line;
-  stock: number;
-}
 
-const COMPETITION: Record<Competition, number> = { Low: 0, Medium: 1, High: 2 };
-const VALUE: Record<Column, (row: Row) => number | string> = {
-  name: ({ line }) => line.item.name,
-  quantity: ({ line }) => line.quantity,
-  buy: ({ line }) => line.averageBuy,
-  sell: ({ line }) => line.sellPrice,
-  volume: ({ line }) => line.volume,
-  stock: ({ stock }) => stock,
-  competition: ({ line }) => COMPETITION[line.competition],
-  profit: ({ line }) => line.profit,
-};
+const BY_PROFIT: Sort = { column: 'profit', up: false };
+/** How many of the trades left out are shown until the visitor asks for the rest. */
+const FIRST_ROWS = 20;
 
 @Component({
   selector: 'app-trip-table',
   imports: [ItemPanel],
   template: `
     <div class="field sort-by">
-      <label for="sort-by">Sort by</label>
-      <select id="sort-by" (change)="choose($event)">
-        @for (column of columns; track column.id) {
+      <label [attr.for]="id() + '-sort'">Sort by</label>
+      <select [id]="id() + '-sort'" (change)="choose($event)">
+        @for (column of columns(); track column.id) {
           <option [value]="column.id + '-down'" [selected]="isSorted(column.id, false)">
             {{ column.name }}, {{ column.id === 'name' ? 'Z to A' : 'highest first' }}
           </option>
@@ -45,12 +44,10 @@ const VALUE: Record<Column, (row: Row) => number | string> = {
 
     <!-- The roles keep it a table for screen readers when phones show it as cards. -->
     <table class="load" role="table">
-      <caption class="unseen">
-        The load
-      </caption>
+      <caption class="unseen" [textContent]="name()"></caption>
       <thead role="rowgroup">
         <tr role="row">
-          @for (column of columns; track column.id) {
+          @for (column of columns(); track column.id) {
             <th
               scope="col"
               role="columnheader"
@@ -60,35 +57,47 @@ const VALUE: Record<Column, (row: Row) => number | string> = {
               <button type="button" (click)="sortBy(column.id)">{{ column.name }}</button>
             </th>
           }
+          @if (hasReasons()) {
+            <th scope="col" role="columnheader">Why not loaded</th>
+          }
         </tr>
       </thead>
       <tbody role="rowgroup">
-        @for (row of rows(); track row.line.item.typeId) {
-          @let line = row.line;
+        @for (line of shown(); track line.item.typeId) {
           @let id = line.item.typeId;
+          @let panelId = this.id() + '-' + id;
           <tr role="row" class="item" [class.open]="open().has(id)">
             <th scope="row" role="rowheader">
               <button
                 type="button"
                 class="item-name"
                 [attr.aria-expanded]="open().has(id)"
-                [attr.aria-controls]="open().has(id) ? 'panel-' + id : null"
+                [attr.aria-controls]="open().has(id) ? panelId : null"
                 (click)="toggle(id)"
               >
+                @if (colours().size > 0) {
+                  <span [class]="'square hold-' + (colours().get(id) ?? 'small')" aria-hidden="true"></span>
+                }
                 {{ line.item.name }}
               </button>
             </th>
-            <td role="cell" class="number" data-label="Quantity">{{ number(line.quantity) }}</td>
-            <td role="cell" class="number" data-label="Buy at">{{ isk(line.averageBuy) }}</td>
-            <td role="cell" class="number" data-label="Sell at">{{ isk(line.sellPrice) }}</td>
-            <td role="cell" class="number" data-label="m³">{{ number(line.volume) }}</td>
-            <td role="cell" class="number" data-label="Stock there">{{ number(row.stock) }}</td>
-            <td role="cell" data-label="Competition">{{ line.competition }}</td>
-            <td role="cell" class="number profit" data-label="Profit">{{ isk(line.profit) }}</td>
+            @for (column of amounts(); track column.id) {
+              <td
+                role="cell"
+                [class.number]="column.isNumber"
+                [class.profit]="column.id === 'profit'"
+                [attr.data-label]="column.name"
+              >
+                {{ cell(column, line) }}
+              </td>
+            }
+            @if (hasReasons()) {
+              <td role="cell" class="reason" data-label="Why not loaded">{{ reasons().get(id) }}</td>
+            }
           </tr>
           @if (open().has(id)) {
-            <tr role="row" class="panel-row" [id]="'panel-' + id">
-              <td role="cell" [attr.colspan]="columns.length">
+            <tr role="row" class="panel-row" [id]="panelId">
+              <td role="cell" [attr.colspan]="columns().length + (hasReasons() ? 1 : 0)">
                 <app-item-panel
                   [line]="line"
                   [source]="source()"
@@ -101,37 +110,60 @@ const VALUE: Record<Column, (row: Row) => number | string> = {
         }
       </tbody>
     </table>
+    @if (shown().length < rows().length) {
+      <button type="button" class="show-all" (click)="showAll()">Show all {{ number(rows().length) }}</button>
+    }
   `,
 })
 export class TripTable {
-  readonly trip = input.required<Trip>();
+  /** The table's caption. Two tables on a page need different names. */
+  readonly name = input.required<string>();
+  readonly lines = input.required<Line[]>();
+  /** Why each item was left out, by type ID. Empty for the load. */
+  readonly reasons = input.required<Map<number, string>>();
+  /** The colour of each item's box in the cargo hold, by type ID. Empty for other trades. */
+  readonly colours = input.required<Map<number, number>>();
   readonly source = input.required<HubFile>();
   readonly destination = input.required<HubFile>();
   readonly settings = input.required<TripSettings>();
+  readonly hiddenColumns = input.required<ColumnId[]>();
 
-  protected readonly columns: { id: Column; name: string; isNumber: boolean }[] = [
-    { id: 'name', name: 'Item', isNumber: false },
-    { id: 'quantity', name: 'Quantity', isNumber: true },
-    { id: 'buy', name: 'Buy at', isNumber: true },
-    { id: 'sell', name: 'Sell at', isNumber: true },
-    { id: 'volume', name: 'm³', isNumber: true },
-    { id: 'stock', name: 'Stock there', isNumber: true },
-    { id: 'competition', name: 'Competition', isNumber: false },
-    { id: 'profit', name: 'Profit', isNumber: true },
-  ];
-  protected readonly sort = signal<Sort>({ column: 'profit', up: false });
+  readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  readonly #injector = inject(Injector);
+
+  protected readonly id = computed(() => this.name().toLowerCase().replaceAll(' ', '-'));
+  protected readonly hasReasons = computed(() => this.reasons().size > 0);
+
+  protected readonly columns = computed(() =>
+    columnsFor(this.settings().sell).filter(({ id }) => !this.hiddenColumns().includes(id)),
+  );
+  /** Every column after the item's name, which has a button. */
+  protected readonly amounts = computed(() => this.columns().filter(({ id }) => id !== 'name'));
+  readonly #chosenSort = signal<Sort>(BY_PROFIT);
+  /** A choice by a column that isn't shown is kept until the column is back. */
+  protected readonly sort = computed(() => {
+    const chosen = this.#chosenSort();
+    return this.columns().some(({ id }) => id === chosen.column) ? chosen : BY_PROFIT;
+  });
 
   protected readonly rows = computed(() => {
-    const items = this.destination().items;
-    const rows = this.trip().load.map((line): Row => ({ line, stock: items[line.item.typeId]?.fairStock ?? 0 }));
+    const destination = this.destination();
     const { column, up } = this.sort();
-    const value = VALUE[column];
-    return rows.sort((a, b) => (up ? 1 : -1) * compare(value(a), value(b)) || a.line.item.typeId - b.line.item.typeId);
+    const value = COLUMNS.find(({ id }) => id === column)?.value ?? (() => 0);
+    return [...this.lines()].sort(
+      (a, b) => (up ? 1 : -1) * compare(value(a, destination), value(b, destination)) || a.item.typeId - b.item.typeId,
+    );
   });
+  readonly #showsAll = signal(false);
+  /** A load is always shown whole. */
+  protected readonly shown = computed(() =>
+    this.hasReasons() && !this.#showsAll() ? this.rows().slice(0, FIRST_ROWS) : this.rows(),
+  );
 
   /** Items stay open while the plan changes around them, but not on a new route. */
   protected readonly open = linkedSignal<string, ReadonlySet<number>>({
-    source: () => `${this.source().hub}-${this.destination().hub}`,
+    // Computed, so that new prices for the same route don't count as a change.
+    source: computed(() => `${this.source().hub}-${this.destination().hub}`),
     computation: () => new Set(),
   });
 
@@ -143,22 +175,53 @@ export class TripTable {
     });
   }
 
+  /** Opens an item, or keeps it open, and takes the visitor to it. */
+  reveal(typeId: number): void {
+    this.open.update((open) => new Set(open).add(typeId));
+    afterNextRender(
+      () => {
+        const row = this.shown().findIndex(({ item }) => item.typeId === typeId);
+        const button = this.#element.querySelectorAll<HTMLElement>('.item-name')[row];
+        const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+        button?.focus({ preventScroll: true });
+        button?.scrollIntoView({ block: 'start', behavior });
+      },
+      { injector: this.#injector },
+    );
+  }
+
+  /** The button goes away, so the focus moves to the first row it added. */
+  protected showAll(): void {
+    this.#showsAll.set(true);
+    afterNextRender(() => this.#element.querySelectorAll<HTMLElement>('.item-name')[FIRST_ROWS]?.focus(), {
+      injector: this.#injector,
+    });
+  }
+
+  protected cell(column: Column, line: Line): string {
+    if (column.id === 'competition') return line.competition;
+    const value = Number(column.value(line, this.destination()));
+    return column.id === 'buy' || column.id === 'sell' || column.id === 'profit'
+      ? formatIsk(value)
+      : formatNumber(value);
+  }
+
   /** Names start from A and numbers from the highest. Choosing the same column again turns it round. */
-  protected sortBy(column: Column): void {
-    this.sort.update((sort) => ({ column, up: sort.column === column ? !sort.up : column === 'name' }));
+  protected sortBy(column: ColumnId): void {
+    const sort = this.sort();
+    this.#chosenSort.set({ column, up: sort.column === column ? !sort.up : column === 'name' });
   }
 
   protected choose(event: Event): void {
     const [column, direction] = (event.target as HTMLSelectElement).value.split('-');
-    this.sort.set({ column: column as Column, up: direction === 'up' });
+    this.#chosenSort.set({ column: column as ColumnId, up: direction === 'up' });
   }
 
-  protected isSorted(column: Column, up: boolean): boolean {
+  protected isSorted(column: ColumnId, up: boolean): boolean {
     return this.sort().column === column && this.sort().up === up;
   }
 
   protected readonly number = formatNumber;
-  protected readonly isk = formatIsk;
 }
 
 function compare(a: number | string, b: number | string): number {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { competitionOf, evaluate, priceLine } from '../src/index.ts';
-import type { Candidate, ItemPrices, TripSettings } from '../src/index.ts';
+import { bestSale, competitionOf, evaluate, payingOrders, plannedPrice, priceLine } from '../src/index.ts';
+import type { BuyOrder, Candidate, ItemPrices, TripSettings } from '../src/index.ts';
 import { dest, item, settings, source } from './samples.ts';
 
 function candidate(from: ItemPrices, to: ItemPrices, s: TripSettings = settings): Candidate {
@@ -47,6 +47,43 @@ describe('planned sale price', () => {
   test('the usual price is used when nothing is on sale', () => {
     expect(candidate(source, { ...dest, sell: [], nearStock: 0, fairStock: 0 }).sellPrice).toBe(200);
   });
+});
+
+test('the planned price is the lower of the cheapest and the usual price', () => {
+  expect(plannedPrice({ ...dest, sell: [[390, 50]] })).toBe(200);
+  expect(plannedPrice({ ...dest, sell: [[180, 50]] })).toBe(180);
+  expect(plannedPrice({ ...dest, sell: [] })).toBe(200);
+});
+
+test('the best sale is to an order that the units worth selling can fill', () => {
+  const now: TripSettings = { ...settings, sell: 'now' };
+  const buy: BuyOrder[] = [
+    [200, 1_000, 500],
+    [111, 50, 1],
+  ];
+  const best = (sell: ItemPrices['sell']) => bestSale({ ...source, sell }, { ...dest, buy }, now)?.[0];
+  expect(best([[100, 500]])).toBe(200);
+  expect(best([[100, 499]])).toBe(111);
+  // 200 leaves 185, so units at 190 are not worth selling to it.
+  const mixed: ItemPrices['sell'] = [
+    [100, 3],
+    [190, 1_000],
+  ];
+  expect(best(mixed)).toBe(111);
+  expect(best([[150, 10]])).toBeUndefined();
+});
+
+test('buy orders pay only if something is left after tax', () => {
+  const buy: BuyOrder[] = [
+    [150, 10, 1],
+    [109, 10, 1],
+    [108, 10, 1],
+  ];
+  // 92.5% is kept, so 109 leaves 100.83 and 108 leaves 99.90.
+  const now: TripSettings = { ...settings, sell: 'now' };
+  expect(payingOrders(source, { ...dest, buy }, now)).toEqual(buy.slice(0, 2));
+  expect(payingOrders({ ...source, sell: [] }, { ...dest, buy }, now)).toEqual([]);
+  expect(payingOrders(source, undefined, now)).toEqual([]);
 });
 
 describe('hidden trades', () => {
