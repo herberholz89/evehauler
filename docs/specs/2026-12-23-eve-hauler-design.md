@@ -386,9 +386,11 @@ Settings, skills and build costs are stored only in the visitor's browser.
 |---|---|---|
 | Oracle server | 2 processors, 12 GB of memory | One small server |
 | Cloudflare static pages | Unlimited | All pages |
-| Cloudflare R2 | 10 GB, 1M writes, 10M reads a month | Under 1 GB, about 60,000 writes, about 3 reads a visit |
-| Cloudflare Workers | 100,000 requests a day | Counts and feedback; also price files on a free address, enough for about 33,000 visits a day |
+| Cloudflare R2 | 10 GB, 1M writes, 10M reads a month | Under 1 GB, about 175,000 writes, 4 reads for a first plan and more as below |
+| Cloudflare Workers | 100,000 requests a day | Counts and feedback; also price files on a free address, enough for at most about 25,000 one-plan visits a day |
 | Cloudflare D1 | 100,000 row writes a day | A handful per visitor each month |
+
+A first plan makes 4 price requests: the index, the items and two hubs. Buy orders add 1, the first opened item adds up to 3 for the other hubs, and looking for newer prices adds more. Each is one Worker request and one R2 read.
 
 **Rule:** no feature in the first release may depend on a paid service.
 

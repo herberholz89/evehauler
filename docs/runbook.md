@@ -253,10 +253,15 @@ Then repeat step 5 without `git pull`. A version from before "Sell right away" p
 
 1. `sudo docker stop evehauler-refresh`
 2. On Cloudflare, open the bucket's `hubs/<hub>/` folder, and pick the last good version. Check that both of its files are there.
-3. Fetch the index. For that hub, set `file` to the price file, `buyFile` to the buy orders, both starting with `hubs/<hub>/`, and `dataTime` to the `dataTime` inside the price file. Then put the index back:
+3. Fetch the index:
 
    ```bash
    npx wrangler r2 object get evehauler-prices/index.json --file index.json --remote
+   ```
+
+   Edit `index.json`. For that hub, set `file` to the price file, `buyFile` to the buy orders, both starting with `hubs/<hub>/`, and `dataTime` to the `dataTime` inside the price file. Save it, then put it back:
+
+   ```bash
    npx wrangler r2 object put evehauler-prices/index.json --file index.json --content-type application/json --remote
    ```
 
