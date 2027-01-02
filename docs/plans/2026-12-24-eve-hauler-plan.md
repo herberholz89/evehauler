@@ -446,7 +446,7 @@ test('age is rounded down', () => expect(ageText('2026-12-24T10:00:00Z', new Dat
 
 ### Phase 2: Full trip planner
 
-**Built, but not live yet.** The release and the checks after it are still to come. Planned in full in [2027-01-01-phase-2-plan.md](2027-01-01-phase-2-plan.md), where they are steps 6 to 10 of Task 11.
+**Live since 2027-01-02 (UTC).** The checks in the game, on a phone and after 24 hours are still to come. Planned in full in [2027-01-01-phase-2-plan.md](2027-01-01-phase-2-plan.md), where they are steps 8 to 10 of Task 11.
 
 - Sell right away, using buy-order depth, range and minimum quantities
 - High-sec or shortest route
