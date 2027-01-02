@@ -317,10 +317,9 @@ export class TripPage {
     const items = statics.items.filter(({ typeId }) => !isLeftOut.has(typeId));
     const trip = planTrip(items, source, destination, settings);
     const isEmpty = trip.load.length === 0;
-    const inLink = { ...settings, route: all.route };
-    const { path, query } = tripLink(inLink);
+    const { path, query } = tripLink(settings);
     const toShare = tripLink(
-      inLink,
+      settings,
       leftOut.map(({ typeId }) => typeId),
     );
     return {
@@ -332,7 +331,7 @@ export class TripPage {
       link: `${location.origin}${path}?${toShare.query}`,
       leftOut,
       title: `${HUBS[source.hub].name} to ${HUBS[destination.hub].name}`,
-      route: routeText(statics.routes[`${source.hub}-${destination.hub}`][all.route]),
+      route: routeText(statics.routes[`${source.hub}-${destination.hub}`]),
       colours: new Map(
         holdLayout(trip.load, settings.cargoM3).boxes.map(({ line, colour }) => [line.item.typeId, colour]),
       ),

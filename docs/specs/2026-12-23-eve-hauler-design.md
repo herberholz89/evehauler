@@ -64,7 +64,7 @@ It earns repeat visits with three promises:
 - Sortable results, column choices and CSV download
 - Shareable links and remembered settings
 - Shopping list that can be pasted into the game's multibuy window
-- Jumps, with a high-sec-only option
+- Jumps, both in high-sec only and by the shortest route
 - Search-friendly pages, short guides, anonymous counts and a feedback form
 
 ### Afterwards
@@ -94,7 +94,7 @@ One joined strip of fields that never wraps on desktop and becomes a two-by-two 
 
 Budget accepts short forms such as `2B`, `500M` and `750k`.
 
-"Selling and route options" opens the less common choices:
+"Selling and other options" opens the less common choices:
 
 | Option | Default |
 |---|---|
@@ -102,12 +102,11 @@ Budget accepts short forms such as `2B`, `500M` and `750k`.
 | I can update orders: Rarely, Daily or Often | Rarely |
 | Maximum number of items | 10 |
 | Minimum return on cost | 10% |
-| Route: High-sec only, or Shortest | High-sec only |
 | Skills and standings | Untrained, no standings |
 
 Below the strip, from top to bottom:
 
-1. **Totals:** expected profit, cost of the load, space used, and jumps with the route's security in words.
+1. **Totals:** expected profit, cost of the load, space used, and jumps. When the shortest route leaves high-sec, both routes are shown, such as "15 jumps in high-sec, or 12 through low-sec (lowest 0.3)".
 2. **Warnings**, if any (section 5.8).
 3. **Cargo hold:** each item is a container sized by its volume, with free space left visible.
 4. **The load**, as a sortable table: item, quantity, buy at, sell at, m³, stock there, competition, profit.
@@ -302,6 +301,8 @@ In our test, 92% of gaps were still open after 1 day and 67% after 10 days.
 ### 5.10 Jumps
 
 The route between each hub pair is worked out in advance, both high-sec only and shortest. Jumps are counted, not systems, so the start system isn't included. Security is rounded the way the game does it: 0.45 and above is high-sec.
+
+Both are shown and neither is chosen, because the route doesn't change the plan. A choice would only make sense if the planner used it, such as for profit per jump. Older links that hold a route still open, and the route in them is passed over.
 
 ### 5.11 Trial of these rules
 

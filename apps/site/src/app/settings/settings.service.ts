@@ -9,8 +9,6 @@ import { formatPlain, parseNumber } from './amount';
 /** What a visitor has chosen. Standings are kept for every hub, because each belongs to someone else. */
 export type Settings = Omit<TripSettings, 'standings'> & {
   standings: Record<HubId, Standings>;
-  /** Changes only the description of the route, never the plan. */
-  route: 'highSec' | 'shortest';
   /** Columns the visitor doesn't want in either table. Never in a link. */
   hiddenColumns: ColumnId[];
 };
@@ -18,7 +16,7 @@ export type Settings = Omit<TripSettings, 'standings'> & {
 /** What a link to a trip can hold. Skills and standings are personal, so they are never in one. */
 export type LinkSettings = Pick<
   Settings,
-  'from' | 'to' | 'cargoM3' | 'budgetIsk' | 'sell' | 'updates' | 'maxItems' | 'minReturn' | 'route'
+  'from' | 'to' | 'cargoM3' | 'budgetIsk' | 'sell' | 'updates' | 'maxItems' | 'minReturn'
 >;
 
 export const STORAGE_KEY = 'evehauler-settings';
@@ -42,7 +40,6 @@ export const DEFAULT_SETTINGS: Settings = {
   minReturn: 0.1,
   sell: 'list',
   updates: 'rarely',
-  route: 'highSec',
   skills: { accounting: 0, brokerRelations: 0, advancedBrokerRelations: 0 },
   standings: noStandings(),
   hiddenColumns: [],
@@ -168,7 +165,6 @@ function checked(saved: unknown): Settings {
     minReturn: number(values, 'minReturn', isMinReturn, defaults.minReturn),
     sell: oneOf(values['sell'], ['list', 'now'] as const, defaults.sell),
     updates: oneOf(values['updates'], ['rarely', 'daily', 'often'] as const, defaults.updates),
-    route: oneOf(values['route'], ['highSec', 'shortest'] as const, defaults.route),
     skills: {
       accounting: skill('accounting'),
       brokerRelations: skill('brokerRelations'),

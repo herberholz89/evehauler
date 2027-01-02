@@ -18,7 +18,6 @@ test('the first visit starts with the defaults from the design', () => {
     minReturn: 0.1,
     sell: 'list',
     updates: 'rarely',
-    route: 'highSec',
   });
 });
 test('every skill starts untrained and every standing at 0, so that fees are never set too low', () => {
@@ -34,7 +33,6 @@ test('settings and skills survive a reload', () => {
     from: 'hek',
     budgetIsk: 5e8,
     sell: 'now',
-    route: 'shortest',
     skills: { accounting: 5, brokerRelations: 4, advancedBrokerRelations: 3 },
   });
   service.changeStandings('rens', { faction: 2.5, corporation: -1 });
@@ -43,7 +41,6 @@ test('settings and skills survive a reload', () => {
     from: 'hek',
     budgetIsk: 5e8,
     sell: 'now',
-    route: 'shortest',
     skills: { accounting: 5 },
   });
   expect(reopened.standings.rens).toEqual({ faction: 2.5, corporation: -1 });
@@ -56,11 +53,17 @@ test.each(['', 'null', '[]', '"text"', '{"settings', '7'])(
     expect(open().settings()).toEqual(DEFAULT_SETTINGS);
   },
 );
-test('settings saved before selling and route choices get the defaults for both', () => {
-  const { sell, route, ...older } = { ...DEFAULT_SETTINGS, from: 'hek' as const, budgetIsk: 5e8 };
+test('settings saved before the choice of how to sell get its default', () => {
+  const { sell, ...older } = { ...DEFAULT_SETTINGS, from: 'hek' as const, budgetIsk: 5e8 };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(older));
-  expect(open().settings()).toEqual({ ...older, sell, route });
-  expect([sell, route]).toEqual(['list', 'highSec']);
+  expect(open().settings()).toEqual({ ...older, sell });
+  expect(sell).toBe('list');
+});
+
+test('a route saved when there was a choice of routes is dropped, and the rest is kept', () => {
+  const settings = { ...DEFAULT_SETTINGS, budgetIsk: 5e8 };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...settings, route: 'shortest' }));
+  expect(open().settings()).toEqual(settings);
 });
 test('one damaged value does not lose the others', () => {
   localStorage.setItem(
@@ -72,7 +75,6 @@ test('one damaged value does not lose the others', () => {
       maxItems: 2.5,
       minReturn: '5',
       sell: 'never',
-      route: 'longest',
       updates: 'always',
       skills: { accounting: 9, brokerRelations: 4 },
       standings: { jita: { faction: 11, corporation: 3 }, hek: 'good' },

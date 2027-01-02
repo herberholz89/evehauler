@@ -85,7 +85,7 @@ const PROBLEMS: Record<TextField, string> = {
       </div>
 
       <details #options>
-        <summary>Selling and route options</summary>
+        <summary>Selling and other options</summary>
         <div class="options">
           <fieldset>
             <legend>Trip</legend>
@@ -136,14 +136,6 @@ const PROBLEMS: Record<TextField, string> = {
               @if (problems().minReturn) {
                 <p class="problem" id="min-return-problem">{{ messages.minReturn }}</p>
               }
-            </div>
-            <div class="field">
-              <label for="route">Route</label>
-              <select id="route" (change)="chooseRoute($event)">
-                @for (option of routeOptions; track option.id) {
-                  <option [value]="option.id" [selected]="option.id === settings().route">{{ option.name }}</option>
-                }
-              </select>
             </div>
           </fieldset>
 
@@ -218,10 +210,6 @@ export class TripForm {
     { id: 'list', name: 'List and wait' },
     { id: 'now', name: 'Sell right away' },
   ];
-  protected readonly routeOptions: { id: Settings['route']; name: string }[] = [
-    { id: 'highSec', name: 'High-sec only' },
-    { id: 'shortest', name: 'Shortest' },
-  ];
   protected readonly updateOptions: { id: TripSettings['updates']; name: string }[] = [
     { id: 'rarely', name: 'Rarely' },
     { id: 'daily', name: 'Daily' },
@@ -285,10 +273,6 @@ export class TripForm {
 
   protected chooseSell(event: Event): void {
     this.#service.change({ sell: (event.target as HTMLSelectElement).value as Settings['sell'] });
-  }
-
-  protected chooseRoute(event: Event): void {
-    this.#service.change({ route: (event.target as HTMLSelectElement).value as Settings['route'] });
   }
 
   protected chooseUpdates(event: Event): void {

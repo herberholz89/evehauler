@@ -69,7 +69,7 @@ test('plans a trip, sorts it, opens an item and changes the budget', async ({ pa
   await expect(page.getByText('Prices 4 min old')).toBeVisible();
   await expect(itemNames(page).first()).toHaveText('Legion Propulsion - Wake Limiter');
   await expect(profitOf(page)).toHaveText('104M ISK');
-  await expect(page.getByText('15 jumps, all high-sec')).toBeVisible();
+  await expect(page.getByText('15 jumps in high-sec, or 12 through low-sec (lowest 0.3)')).toBeVisible();
 
   if (isPhone(page)) await page.getByLabel('Sort by').selectOption({ label: 'Item, A to Z' });
   else await page.getByRole('button', { name: 'Item', exact: true }).click();
@@ -136,7 +136,7 @@ test('selling right away works from start to finish with only the keyboard', asy
   await page.keyboard.type('Amarr');
   await tabTo(page, page.getByLabel('To', { exact: true }));
   await page.keyboard.type('Hek');
-  await tabTo(page, page.locator('summary', { hasText: 'Selling and route options' }));
+  await tabTo(page, page.locator('summary', { hasText: 'Selling and other options' }));
   await page.keyboard.press('Enter');
   const sell = page.getByLabel("How I'll sell");
   await tabTo(page, sell);
@@ -203,7 +203,7 @@ test('the start page, options, plan and an open item have no accessibility probl
   await expectAccessible(page);
   await plan(page);
   await expectAccessible(page);
-  await page.getByText('Selling and route options').click();
+  await page.getByText('Selling and other options').click();
   await itemNames(page).first().click();
   await expect(page.locator('.panel')).not.toContainText('Loading');
   await expectAccessible(page);
@@ -230,7 +230,7 @@ test('choosing a box in the cargo hold opens its item and moves the focus', asyn
   await expect(item).toHaveAttribute('aria-expanded', 'true');
 });
 
-test('sells right away, by the shortest route', async ({ page }) => {
+test('sells right away', async ({ page }) => {
   const buyFiles: string[] = [];
   page.on('request', (request) => {
     if (request.url().endsWith('-buy.json')) buyFiles.push(request.url());
@@ -240,16 +240,14 @@ test('sells right away, by the shortest route', async ({ page }) => {
   await page.getByLabel('To', { exact: true }).selectOption('Hek');
   await page.getByRole('button', { name: 'Plan trip' }).click();
   await expect(page.getByText('Listed for sale')).toBeVisible();
-  await expect(page.getByText('21 jumps, all high-sec')).toBeVisible();
+  await expect(page.getByText('21 jumps in high-sec, or 15 through low-sec (lowest 0.2)')).toBeVisible();
   expect(buyFiles).toEqual([]);
 
-  await page.getByText('Selling and route options').click();
+  await page.getByText('Selling and other options').click();
   await page.getByLabel("How I'll sell").selectOption('Sell right away');
   await expect(page.getByText('Sold to buy orders')).toBeVisible();
   expect(buyFiles).toEqual([expect.stringContaining('/hubs/hek/')]);
   await expect(page.getByLabel('I can update orders')).toHaveCount(0);
-  await page.getByLabel('Route', { exact: true }).selectOption('Shortest');
-  await expect(page.getByText('15 jumps, through low-sec (lowest 0.2)')).toBeVisible();
 
   await itemNames(page).first().click();
   const panel = page.locator('.panel');
@@ -458,7 +456,7 @@ test('the other pages have no accessibility problems', async ({ page }) => {
 });
 
 test.describe('a link to a trip', () => {
-  const TRIP = '/haul/amarr/hek?cargo=60000&budget=2000000000&sell=now&updates=rarely&items=10&return=10&route=short';
+  const TRIP = '/haul/amarr/hek?cargo=60000&budget=2000000000&sell=now&updates=rarely&items=10&return=10';
   const heading = (page: Page) => page.locator('#results-title');
 
   test('opens without a redirect and plans its trip', async ({ page }) => {
@@ -473,7 +471,6 @@ test.describe('a link to a trip', () => {
     expect(response?.request().redirectedFrom()).toBeNull();
     await expect(heading(page)).toHaveText('Amarr to Hek');
     await expect(page.getByText('Sold to buy orders')).toBeVisible();
-    await expect(page.getByText('15 jumps, through low-sec (lowest 0.2)')).toBeVisible();
     await expect(page).toHaveTitle('Amarr to Hek trip planner – EVE Hauler');
     await expect(page.getByRole('link', { name: 'Trip planner' })).toHaveAttribute('aria-current', 'page');
     expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(TRIP);
@@ -536,7 +533,7 @@ test.describe('a link to a trip', () => {
     await expect(page.getByLabel('Budget, ISK')).toHaveValue('2B');
     await expect(page.locator('img')).toHaveCount(0);
     expect(dialogs).toBe(0);
-    await expect(page).toHaveURL(/budget=2000000000&.*&return=10&/);
+    await expect(page).toHaveURL(/budget=2000000000&.*&return=10$/);
     await expectAccessible(page);
     await expectNoSidewaysScroll(page);
   });

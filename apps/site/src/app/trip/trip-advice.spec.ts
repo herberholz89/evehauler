@@ -41,18 +41,17 @@ const source: ItemPrices = {
 const there: ItemPrices = { ...source, sell: [[200, 50]], usualPrice: 200, medianAverage: 190 };
 const now: TripSettings = { ...settings, sell: 'now' };
 
+const route = (jumps: number, lowestSecurity: number) => ({ jumps, lowestSecurity });
 test.each([
-  [15, 0.5, '15 jumps, all high-sec'],
-  [6, 0.8, '6 jumps, all high-sec'],
-  [1, 1, '1 jump, all high-sec'],
-  [11, 0.4, '11 jumps, through low-sec (lowest 0.4)'],
-  [12, 0.3, '12 jumps, through low-sec (lowest 0.3)'],
-  [10, 0.1, '10 jumps, through low-sec (lowest 0.1)'],
-  [9, 0, '9 jumps, through null-sec (lowest 0.0)'],
-  [9, -0.2, '9 jumps, through null-sec (lowest -0.2)'],
-  [20, -1, '20 jumps, through null-sec (lowest -1.0)'],
-])('%d jumps with lowest security %d is "%s"', (jumps, lowestSecurity, text) => {
-  expect(routeText({ jumps, lowestSecurity })).toBe(text);
+  [route(8, 0.5), route(8, 0.5), '8 jumps, all high-sec'],
+  [route(6, 0.8), route(6, 0.8), '6 jumps, all high-sec'],
+  [route(1, 1), route(1, 1), '1 jump, all high-sec'],
+  [route(34, 0.5), route(11, 0.4), '34 jumps in high-sec, or 11 through low-sec (lowest 0.4)'],
+  [route(15, 0.5), route(12, 0.1), '15 jumps in high-sec, or 12 through low-sec (lowest 0.1)'],
+  [route(15, 0.5), route(9, 0), '15 jumps in high-sec, or 9 through null-sec (lowest 0.0)'],
+  [route(20, 0.5), route(1, -0.2), '20 jumps in high-sec, or 1 through null-sec (lowest -0.2)'],
+])('%j in high-sec and %j at the shortest is "%s"', (highSec, shortest, text) => {
+  expect(routeText({ highSec, shortest })).toBe(text);
 });
 
 test.each<[TripWarning, string]>([
