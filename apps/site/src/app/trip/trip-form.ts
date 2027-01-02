@@ -297,7 +297,7 @@ export class TripForm {
 
   protected chooseSkill(skill: keyof Skills, event: Event): void {
     const level = Number((event.target as HTMLSelectElement).value);
-    this.#service.change({ skills: { ...this.settings().skills, [skill]: level } });
+    this.#service.changeSkill(skill, level);
   }
 
   protected submit(event: Event): void {

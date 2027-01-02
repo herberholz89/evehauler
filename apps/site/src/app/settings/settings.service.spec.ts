@@ -135,6 +135,30 @@ describe('a link', () => {
     service.change({ cargoM3: 5_000 });
     expect(saved()).toEqual({ ...DEFAULT_SETTINGS, budgetIsk: 5e8, cargoM3: 5_000 });
   });
+  test('does not undo skills saved in another tab since', () => {
+    const service = open();
+    const skills = { ...DEFAULT_SETTINGS.skills, accounting: 5 };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, skills }));
+    service.changeSkill('brokerRelations', 3);
+    expect(saved().skills).toEqual({ ...skills, brokerRelations: 3 });
+    // The screen changes only where the visitor changed it.
+    expect(service.settings().skills).toEqual({ ...DEFAULT_SETTINGS.skills, brokerRelations: 3 });
+  });
+  test('does not undo standings saved in another tab since, even with the same hub', () => {
+    const service = open();
+    const standings = {
+      ...DEFAULT_SETTINGS.standings,
+      rens: { faction: 4, corporation: 4 },
+      dodixie: { faction: 1, corporation: 2 },
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, standings }));
+    service.changeStandings('dodixie', { faction: 3 });
+    expect(saved().standings).toEqual({ ...standings, dodixie: { faction: 3, corporation: 2 } });
+    expect(service.settings().standings).toEqual({
+      ...DEFAULT_SETTINGS.standings,
+      dodixie: { faction: 3, corporation: 0 },
+    });
+  });
   test('does not lose earlier changes in a browser that refuses storage', () => {
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError');

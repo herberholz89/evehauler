@@ -54,8 +54,7 @@ export class SettingsService {
 
   /** Saves only what has changed, so that the rest of a link isn't saved with it. */
   change(change: Partial<Settings>): void {
-    this.#settings.update((settings) => ({ ...settings, ...change }));
-    this.#save({ ...this.#read(), ...change });
+    this.#apply((settings) => ({ ...settings, ...change }));
   }
 
   /** Shows a link's values, and the visitor's own for the rest, without saving them. */
@@ -63,9 +62,21 @@ export class SettingsService {
     this.#settings.set({ ...this.#read(), ...values });
   }
 
+  changeSkill(skill: keyof Skills, level: number): void {
+    this.#apply((settings) => ({ ...settings, skills: { ...settings.skills, [skill]: level } }));
+  }
+
   changeStandings(hub: HubId, change: Partial<Standings>): void {
-    const { standings } = this.#settings();
-    this.change({ standings: { ...standings, [hub]: { ...standings[hub], ...change } } });
+    this.#apply(({ standings, ...others }) => ({
+      ...others,
+      standings: { ...standings, [hub]: { ...standings[hub], ...change } },
+    }));
+  }
+
+  /** Makes the same change on screen and to what is saved, which can differ because of a link or another tab. */
+  #apply(change: (settings: Settings) => Settings): void {
+    this.#settings.update(change);
+    this.#save(change(this.#read()));
   }
 
   #read(): Settings {
