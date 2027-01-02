@@ -39,10 +39,11 @@ export function routeText({ jumps, lowestSecurity }: RouteInfo): string {
 
 export function warningText(warning: TripWarning): string {
   if (warning.kind === 'stock-listed') {
-    const { items, name, days } = warning;
-    return items === 1
+    const { items } = warning;
+    const { name, days } = items[0] ?? { name: '', days: 0 };
+    return items.length === 1
       ? `${name} already has ${daysOfSales(days)} listed near the cheapest price. If you're undercut, it could sell slowly.`
-      : `${formatNumber(items)} items already have over 5 days of sales listed near the cheapest price. ` +
+      : `${formatNumber(items.length)} items already have over 5 days of sales listed near the cheapest price. ` +
           `${name} has the most, with ${shortDays(days)} days. If you're undercut, they could sell slowly.`;
   }
   const share = percent(warning.share);
@@ -52,6 +53,20 @@ export function warningText(warning: TripWarning): string {
   return warning.orders === 1
     ? `One buy order brings ${share} of the profit. If it's filled before you arrive, you'll earn much less.`
     : `Two buy orders bring ${share} of the profit. If they're filled before you arrive, you'll earn much less.`;
+}
+
+/** The items a warning is about, for leaving them out. A warning about buy orders isn't about an item. */
+export function warningItems(warning: TripWarning): { typeId: number; name: string; detail: string }[] {
+  if (warning.kind === 'one-item') return [{ typeId: warning.typeId, name: warning.name, detail: '' }];
+  if (warning.kind === 'few-buyers') return [];
+  return warning.items.map(({ typeId, name, days }) => ({ typeId, name, detail: daysOfSales(days) }));
+}
+
+/** What leaving items out, or putting them back, did to the profit. */
+export function changeText(change: 'Left out' | 'Put back', names: string[], before: number, after: number): string {
+  const what = names.length === 1 ? (names[0] ?? '') : `${formatNumber(names.length)} items`;
+  const [from, to] = [formatIsk(before), formatIsk(after)];
+  return `${change} ${what}. Expected profit ${from === to ? `stays at ${to}` : `went from ${from} to ${to}`}.`;
 }
 
 /** With nothing loaded, a trade that didn't fit is one where the few units that fit don't pay. */

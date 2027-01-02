@@ -21,7 +21,10 @@ const ROUTES: [inLink: string, route: LinkSettings['route']][] = [
   ['short', 'shortest'],
 ];
 
-export function tripLink(settings: LinkSettings): { path: string; query: string } {
+const LEFT_OUT = 'items to leave out';
+
+/** Items left out belong only in a link that is copied, because the page's own address would keep them for good. */
+export function tripLink(settings: LinkSettings, leftOut: readonly number[] = []): { path: string; query: string } {
   const query = new URLSearchParams({
     cargo: formatPlain(settings.cargoM3),
     budget: formatPlain(settings.budgetIsk),
@@ -31,15 +34,19 @@ export function tripLink(settings: LinkSettings): { path: string; query: string 
     return: minReturnText(settings.minReturn),
     route: nameOf(ROUTES, settings.route),
   });
+  if (leftOut.length > 0) query.set('without', leftOut.join('-'));
   return { path: `/haul/${settings.from}/${settings.to}`, query: query.toString() };
 }
 
-/** Uses the default for each bad value and names it. Values that are missing are left out. */
+/**
+ * Uses the default for each bad value and names it. Values that are missing are left out. `leftOut` holds
+ * type IDs, and is missing when the link says nothing about them.
+ */
 export function readTripLink(
   from: HubId,
   to: HubId,
   query: URLSearchParams,
-): { values: Partial<LinkSettings>; ignored: string[] } {
+): { values: Partial<LinkSettings>; leftOut?: number[]; ignored: string[] } {
   const values: Partial<LinkSettings> = { from, to };
   const ignored: string[] = [];
   const read = <K extends keyof LinkSettings>(
@@ -61,13 +68,30 @@ export function readTripLink(
   read('items', 'maxItems', 'shopping list length', parseMaxItems);
   read('return', 'minReturn', 'minimum profit', parseMinReturn);
   read('route', 'route', 'route', (text) => valueOf(ROUTES, text));
-  return { values, ignored };
+  const without = query.get('without');
+  if (without === null) return { values, ignored };
+  const leftOut = parseItems(without);
+  if (!leftOut) ignored.push(LEFT_OUT);
+  return { values, leftOut: leftOut ?? [], ignored };
+}
+
+function parseItems(text: string): number[] | null {
+  return /^[1-9]\d{0,9}(-[1-9]\d{0,9})*$/.test(text) ? [...new Set(text.split('-').map(Number))] : null;
 }
 
 /** What to tell the visitor about the bad values in a link. */
 export function ignoredText(ignored: string[]): string {
-  if (ignored.length === 0) return '';
-  const names = ignored.map((name) => (name.startsWith('how') ? `a choice of ${name}` : `a ${name}`));
+  const settings = ignored.filter((name) => name !== LEFT_OUT);
+  const sentences = settings.length > 0 ? [ignoredSettingsText(settings)] : [];
+  if (settings.length < ignored.length) {
+    const whose = settings.length > 0 ? 'Its' : "This link's";
+    sentences.push(`${whose} list of items to leave out can't be used, so nothing was left out.`);
+  }
+  return sentences.join(' ');
+}
+
+function ignoredSettingsText(settings: string[]): string {
+  const names = settings.map((name) => (name.startsWith('how') ? `a choice of ${name}` : `a ${name}`));
   // British English has no comma before "and".
   const list = new Intl.ListFormat('en-GB').format(names);
   const usual = names.length === 1 ? 'the usual one is' : 'the usual ones are';

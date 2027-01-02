@@ -7,11 +7,13 @@ import {
   Injector,
   input,
   linkedSignal,
+  output,
   signal,
 } from '@angular/core';
 import type { HubFile, Line, TripSettings } from '@evehauler/trading';
 import { formatIsk, formatNumber } from '../settings/amount';
 import { ItemPanel } from './item-panel';
+import { focusNear } from './left-out-list';
 import { COLUMNS, columnsFor } from './trip-columns';
 import type { Column, ColumnId } from './trip-columns';
 
@@ -60,6 +62,9 @@ const FIRST_ROWS = 20;
           @if (hasReasons()) {
             <th scope="col" role="columnheader">Why not loaded</th>
           }
+          @if (canLeaveOut()) {
+            <th scope="col" role="columnheader"><span class="unseen">Leave out</span></th>
+          }
         </tr>
       </thead>
       <tbody role="rowgroup">
@@ -94,10 +99,22 @@ const FIRST_ROWS = 20;
             @if (hasReasons()) {
               <td role="cell" class="reason" data-label="Why not loaded">{{ reasons().get(id) }}</td>
             }
+            @if (canLeaveOut()) {
+              <td role="cell" class="leave-out">
+                <button
+                  type="button"
+                  class="link-button"
+                  [attr.aria-label]="'Leave out ' + line.item.name"
+                  (click)="leave(id)"
+                >
+                  Leave out
+                </button>
+              </td>
+            }
           </tr>
           @if (open().has(id)) {
             <tr role="row" class="panel-row" [id]="panelId">
-              <td role="cell" [attr.colspan]="columns().length + (hasReasons() ? 1 : 0)">
+              <td role="cell" [attr.colspan]="columns().length + (hasReasons() ? 1 : 0) + (canLeaveOut() ? 1 : 0)">
                 <app-item-panel
                   [line]="line"
                   [source]="source()"
@@ -127,6 +144,10 @@ export class TripTable {
   readonly destination = input.required<HubFile>();
   readonly settings = input.required<TripSettings>();
   readonly hiddenColumns = input.required<ColumnId[]>();
+  /** Only for the load, as the other trades aren't in the plan. */
+  readonly canLeaveOut = input(false);
+  /** Gives the type ID. */
+  readonly leaveOut = output<number>();
 
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #injector = inject(Injector);
@@ -173,6 +194,12 @@ export class TripTable {
       if (!next.delete(id)) next.add(id);
       return next;
     });
+  }
+
+  protected leave(typeId: number): void {
+    const place = this.shown().findIndex(({ item }) => item.typeId === typeId);
+    this.leaveOut.emit(typeId);
+    focusNear(this.#element, '.leave-out button', place, this.#injector);
   }
 
   /** Opens an item, or keeps it open, and takes the visitor to it. */

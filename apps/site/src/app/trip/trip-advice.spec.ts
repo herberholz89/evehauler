@@ -8,6 +8,7 @@ import type {
   LeftOutReason,
   Trip,
   TripSettings,
+  TripWarning,
 } from '@evehauler/trading';
 import { emptyAdvice, hiddenDetail, hiddenText, leftOutText, routeText, warningText } from './trip-advice';
 
@@ -54,25 +55,28 @@ test.each([
   expect(routeText({ jumps, lowestSecurity })).toBe(text);
 });
 
-test.each([
+test.each<[TripWarning, string]>([
   [
-    { kind: 'one-item', name: 'Raven', share: 0.62 } as const,
+    { kind: 'one-item', typeId: 1, name: 'Raven', share: 0.62 },
     "Raven is 62% of what you'll spend. If its price drops, much of your money is at risk.",
   ],
   [
-    { kind: 'few-buyers', orders: 1, share: 0.5704 } as const,
+    { kind: 'few-buyers', orders: 1, share: 0.5704 },
     "One buy order brings 57% of the profit. If it's filled before you arrive, you'll earn much less.",
   ],
   [
-    { kind: 'few-buyers', orders: 2, share: 0.7 } as const,
+    { kind: 'few-buyers', orders: 2, share: 0.7 },
     "Two buy orders bring 70% of the profit. If they're filled before you arrive, you'll earn much less.",
   ],
   [
-    { kind: 'stock-listed', items: 1, name: 'Mamba', days: 18.4 } as const,
+    { kind: 'stock-listed', items: [{ typeId: 1, name: 'Mamba', days: 18.4 }] },
     "Mamba already has 18 days of sales listed near the cheapest price. If you're undercut, it could sell slowly.",
   ],
   [
-    { kind: 'stock-listed', items: 3, name: 'Mamba', days: 5.44 } as const,
+    {
+      kind: 'stock-listed',
+      items: [5.44, 5.3, 5.2].map((days, i) => ({ typeId: i, name: i ? 'Other' : 'Mamba', days })),
+    },
     "3 items already have over 5 days of sales listed near the cheapest price. Mamba has the most, with 5.4 days. If you're undercut, they could sell slowly.",
   ],
 ])('the warning %o is in plain words', (warning, text) => {

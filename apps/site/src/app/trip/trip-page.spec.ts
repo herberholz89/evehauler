@@ -200,7 +200,7 @@ describe('sorting', () => {
 });
 
 describe('choosing how to sell', () => {
-  const headings = () => all('.load thead th').map(text);
+  const headings = () => all('.load thead button').map(text);
   const sorts = () => [...field('Sort by').options].map(text);
   const choices = (label: string) => [...field(label).options].map(text);
   const hasField = (label: string) => all('label').some((element) => text(element) === label);
@@ -627,7 +627,7 @@ test('names are shown as written, never as markup', async () => {
   expect(items()).toContain(name);
   expect(otherItems()).toEqual([name]);
   expect(text(page.querySelector('.hidden-trades'))).toContain(name);
-  expect(text(page.querySelector('.warning'))).toContain(name);
+  expect(text(page.querySelector('.warning > p'))).toContain(name);
   expect(all('.hold .box-name').map(text)).toContain(name);
   expect(all('img')).toEqual([]);
 });
@@ -640,7 +640,7 @@ test('warnings come between the totals and the load', async () => {
   const parts = [...page.querySelectorAll('.totals, .warning, app-trip-table')];
   expect(parts.map((part) => part.className || 'load')).toEqual(['totals', 'notice warning', 'notice warning', 'load']);
   // 6,000 of 9,100 spent, and 1,440 of 3,017.50 earned.
-  expect(all('.warning').map(text)).toEqual([
+  expect(all('.warning > p').map(text)).toEqual([
     "Widget is 66% of what you'll spend. If its price drops, much of your money is at risk.",
     "One buy order brings 48% of the profit. If it's filled before you arrive, you'll earn much less.",
   ]);
@@ -650,7 +650,7 @@ test('an item with a lot of stock listed is loaded, with a warning and the days 
   prices.add(5, 'Crowded', { nearStock: 1_200 });
   await plan();
   expect(items()).toContain('Crowded');
-  expect(all('.warning').map(text)).toEqual([
+  expect(all('.warning > p').map(text)).toEqual([
     "Crowded already has 12 days of sales listed near the cheapest price. If you're undercut, it could sell slowly.",
   ]);
   await click('Crowded');
@@ -739,6 +739,170 @@ describe('cargo hold', () => {
     await plan();
     expect(text(page.querySelector('.empty'))).not.toBe('');
     expect(page.querySelector('.hold')).toBeNull();
+  });
+});
+
+describe('leaving items out', () => {
+  const leftOut = () => all('.left-out li strong').map(text);
+  const bar = () => text(page.querySelector('.left-out-message p'));
+  const named = (label: string) => all('button').filter((button) => button.getAttribute('aria-label') === label);
+  async function press(label: string, place = 0) {
+    const button = named(label)[place];
+    if (!button) throw new Error(`No button for ${label}`);
+    button.focus();
+    button.click();
+    await settle();
+  }
+  const status = () => text(page.querySelector('[role=status]'));
+
+  test('plans again without the item, downloads nothing and says what changed', async () => {
+    await plan();
+    const downloads = prices.requests.length;
+    expect(leftOut()).toEqual([]);
+    await press('Leave out Widget');
+    expect(items()).toEqual(['Gadget', 'Sprocket']);
+    expect(total('Expected profit')).toBe('2.88k ISK');
+    expect(bar()).toBe('Left out Widget. Expected profit went from 7.62k ISK to 2.88k ISK.');
+    expect(status()).toBe(bar());
+    expect(leftOut()).toEqual(['Widget']);
+    expect(prices.requests).toHaveLength(downloads);
+  });
+  test('the space and budget go to another trade', async () => {
+    await plan();
+    await enter('Shopping list length', '1');
+    expect(items()).toEqual(['Widget']);
+    await press('Leave out Widget');
+    expect(items()).toEqual(['Gadget']);
+    await toggle('Other trades');
+    expect(all('.others .item-name').map(text)).toEqual(['Sprocket']);
+    expect(named('Leave out Sprocket')).toEqual([]);
+  });
+  test('can be undone from the message, one at a time, or all at once', async () => {
+    await plan();
+    await press('Leave out Widget');
+    await click('Undo');
+    expect(items()).toEqual(['Widget', 'Gadget', 'Sprocket']);
+    expect(bar()).toBe('Put back Widget. Expected profit went from 2.88k ISK to 7.62k ISK.');
+    expect(all('.left-out')).toEqual([]);
+
+    await press('Leave out Widget');
+    await press('Leave out Gadget');
+    expect(leftOut()).toEqual(['Widget', 'Gadget']);
+    await press('Put back Widget');
+    expect(leftOut()).toEqual(['Gadget']);
+    expect(items()).toEqual(['Widget', 'Sprocket']);
+    await press('Leave out Sprocket');
+    await click('Put all back');
+    expect(items()).toEqual(['Widget', 'Gadget', 'Sprocket']);
+    expect(bar()).toBe('Put back 2 items. Expected profit went from 4.74k ISK to 7.62k ISK.');
+  });
+  test('the message goes when it is closed or the plan changes, and the items stay out', async () => {
+    await plan();
+    await press('Leave out Widget');
+    await click('Close');
+    expect(bar()).toBe('');
+    expect(leftOut()).toEqual(['Widget']);
+    await press('Leave out Gadget');
+    await enter('Cargo space', '5000');
+    expect(bar()).toBe('');
+    expect(items()).toEqual(['Sprocket']);
+  });
+  test('the focus goes to the next item, and to the heading when its place is gone', async () => {
+    await plan();
+    const inTable = (name: string) => named(`Leave out ${name}`).findIndex((button) => button.closest('.load'));
+    await press('Leave out Widget');
+    expect(document.activeElement).toBe(named('Leave out Gadget')[inTable('Gadget')]);
+    await press('Leave out Sprocket', inTable('Sprocket'));
+    expect(document.activeElement).toBe(named('Leave out Gadget')[inTable('Gadget')]);
+    await press('Put back Widget');
+    expect(document.activeElement).toBe(named('Put back Sprocket')[0]);
+    await press('Put back Sprocket');
+    expect(document.activeElement).toBe(page.querySelector('.results h2'));
+  });
+  test('with everything left out, the page says so', async () => {
+    await plan();
+    for (const name of ['Widget', 'Gadget', 'Sprocket']) await press(`Leave out ${name}`);
+    expect(text(page.querySelector('.empty'))).toBe(
+      'No realistic trades fit these settings. 3 items are left out. Put some back, or change your settings.',
+    );
+    expect(leftOut()).toHaveLength(3);
+    await click('Put all back');
+    expect(items()).toHaveLength(3);
+  });
+  test('a warning about one item offers to leave it out', async () => {
+    prices.add(5, 'Crowded', { nearStock: 1_200 });
+    await plan();
+    await press('Leave out Crowded');
+    expect(items()).not.toContain('Crowded');
+    expect(all('.warning')).toEqual([]);
+    expect(document.activeElement).toBe(page.querySelector('.results h2'));
+  });
+  test('a warning about several lists each one', async () => {
+    prices.add(5, 'Crowded', { nearStock: 1_200 });
+    prices.add(6, 'Packed', { nearStock: 3_000 });
+    prices.add(7, 'Stuffed', { nearStock: 2_000 });
+    await plan();
+    expect(all('.warning li').map((item) => text(item.querySelector('span')))).toEqual([
+      'Packed, 30 days of sales',
+      'Stuffed, 20 days of sales',
+      'Crowded, 12 days of sales',
+    ]);
+    await press('Leave out Packed');
+    expect(document.activeElement).toBe(all('.warning li button')[0]);
+    await press('Leave out Stuffed');
+    expect(leftOut()).toEqual(['Packed', 'Stuffed']);
+    expect(text(page.querySelector('.warning > p'))).toContain('Crowded already has 12 days');
+  });
+  test('belongs to the route, and lasts through new prices and a visit to another page', async () => {
+    await plan();
+    await press('Leave out Widget');
+    await enter('To', 'hek');
+    expect(items()).toContain('Widget');
+    expect(all('.left-out')).toEqual([]);
+    await enter('To', 'dodixie');
+    expect(items()).toEqual(['Gadget', 'Sprocket']);
+    await enter("How I'll sell", 'now');
+    expect(items()).not.toContain('Widget');
+    await enter("How I'll sell", 'list');
+    await visit('/about');
+    await visit('/haul/jita/dodixie');
+    expect(leftOut()).toEqual(['Widget']);
+  });
+  test('is gone after a reload, and is never saved', async () => {
+    await plan();
+    await press('Leave out Widget');
+    await enter('Cargo space', '5000');
+    expect(JSON.stringify(localStorage)).not.toMatch(/left|without/i);
+    await open();
+    await plan();
+    expect(items()).toContain('Widget');
+  });
+  test('the copied link has the items, the address does not, and opening the link leaves them out', async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (value: string) => void copied.push(value) },
+      configurable: true,
+    });
+    await plan();
+    await press('Leave out Widget');
+    await click('Copy link');
+    Reflect.deleteProperty(navigator, 'clipboard');
+    expect(copied[0]).toMatch(/&without=1$/);
+    expect(TestBed.inject(Location).path()).not.toContain('without');
+
+    await open(new FakePrices(), copied[0]!.replace(location.origin, ''));
+    expect(items()).toEqual(['Gadget', 'Sprocket']);
+    expect(leftOut()).toEqual(['Widget']);
+    expect(TestBed.inject(Location).path()).not.toContain('without');
+  });
+  test('a link with a bad list says so until something changes, and unknown items are skipped', async () => {
+    await open(new FakePrices(), '/haul/jita/dodixie?without=abc');
+    const problem = () => text(page.querySelector('.link-problem'));
+    expect(problem()).toBe("This link's list of items to leave out can't be used, so nothing was left out.");
+    await press('Leave out Widget');
+    expect(problem()).toBe('');
+    await open(new FakePrices(), '/haul/jita/dodixie?without=1-999999');
+    expect(leftOut()).toEqual(['Widget']);
   });
 });
 
@@ -927,7 +1091,7 @@ describe('taking the plan away', () => {
 
 describe('choosing columns', () => {
   const ALL = ['Item', 'Quantity', 'Buy at', 'Sell at', 'm³', 'Stock there', 'Competition', 'Profit'];
-  const headings = (table = 0) => [...all('.load')[table]!.querySelectorAll('thead th')].map(text);
+  const headings = (table = 0) => [...all('.load')[table]!.querySelectorAll('thead th:not(:has(.unseen))')].map(text);
   const choices = () => all('.column-choices label').map(text);
   const sorts = () => [...field('Sort by').options].map(text);
   const sortedBy = () => all('.load th[aria-sort]').map((th) => `${text(th)} ${th.getAttribute('aria-sort')}`);
@@ -949,7 +1113,7 @@ describe('choosing columns', () => {
     expect(headings(0)).toEqual(without('Stock there'));
     expect(headings(1)).toEqual([...without('Stock there'), 'Why not loaded']);
     expect(cells('Stock there')).toEqual([]);
-    expect(all('.load')[0]!.querySelectorAll('tbody tr:first-child > *')).toHaveLength(7);
+    expect(all('.load')[0]!.querySelectorAll('tbody tr:first-child > *')).toHaveLength(8); // with "Leave out"
     for (const select of all('.sort-by select')) expect(text(select)).not.toContain('Stock there');
 
     await open(fake);
@@ -990,7 +1154,7 @@ describe('choosing columns', () => {
     await click('Widget');
     for (const name of choices()) await tick(name);
     expect(headings()).toEqual(['Item', 'Profit']);
-    expect(page.querySelector('.panel-row td')!.getAttribute('colspan')).toBe('2');
+    expect(page.querySelector('.panel-row td')!.getAttribute('colspan')).toBe('3'); // with "Leave out"
   });
   test('hiding the sorted one sorts by profit again', async () => {
     await plan();

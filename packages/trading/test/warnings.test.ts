@@ -33,7 +33,9 @@ test('no item over 40% of the money is fine', () => {
 });
 
 test('warns when one item takes over 40% of the money', () => {
-  expect(warnings(costing(3_000, 4_100, 2_900))).toEqual([{ kind: 'one-item', name: 'Item 2', share: 0.41 }]);
+  expect(warnings(costing(3_000, 4_100, 2_900))).toEqual([
+    { kind: 'one-item', typeId: 2, name: 'Item 2', share: 0.41 },
+  ]);
 });
 
 test('warns when one buy order brings over 40% of the profit', () => {
@@ -43,7 +45,7 @@ test('warns when one buy order brings over 40% of the profit', () => {
     [115, 100, 1],
   ];
   expect(warnings([{ typeId: 1, to: { buy } }], { sell: 'now' })).toEqual([
-    { kind: 'one-item', name: 'Item 1', share: 1 },
+    { kind: 'one-item', typeId: 1, name: 'Item 1', share: 1 },
     // 1,012.50 of 1,775.
     { kind: 'few-buyers', orders: 1, share: expect.closeTo(0.57, 3) },
   ]);
@@ -59,9 +61,17 @@ test('profit spread over many buy orders is fine', () => {
   expect(warnings(earning(300, 300, 300, 300, 300, 300), { sell: 'now' })).toEqual([]);
 });
 
-test('warns about loaded items with over 5 days of sales already listed, naming the one with most', () => {
+test('warns about loaded items with over 5 days of sales already listed, those with most first', () => {
   const goods: Goods[] = [500, 800, 1_200, 50].map((nearStock, i) => ({ typeId: i + 1, to: { nearStock } }));
-  expect(warnings(goods)).toEqual([{ kind: 'stock-listed', items: 2, name: 'Item 3', days: 12 }]);
+  expect(warnings(goods)).toEqual([
+    {
+      kind: 'stock-listed',
+      items: [
+        { typeId: 3, name: 'Item 3', days: 12 },
+        { typeId: 2, name: 'Item 2', days: 8 },
+      ],
+    },
+  ]);
 });
 
 test('stock already listed is no risk when selling to buy orders', () => {
