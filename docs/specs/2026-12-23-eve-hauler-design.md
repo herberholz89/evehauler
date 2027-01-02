@@ -345,7 +345,7 @@ Freshness check (Cloudflare, scheduled) ──> alerts the owner
 | **Trading library** | All rules in section 5. TypeScript, no outside dependencies on network or screen. |
 | **Refresh job** | Downloads, checks, summarizes and publishes prices. An ordinary Node program in a container, so it runs anywhere. |
 | **Site** | Angular, prepared in advance as static pages. |
-| **Small API** | Accepts counts and feedback. Also serves price files while the site is on a free address. |
+| **Small API** | Accepts counts and feedback. Also serves price files. |
 | **Freshness check** | Runs separately from the refresh job, so it still works when the job fails. |
 
 Angular was chosen because the owner knows it well. A lighter framework would load somewhat faster, but price files are expected to matter more to loading time.
@@ -404,7 +404,7 @@ Settings, skills and build costs are stored only in the visitor's browser.
 | Oracle server | 2 processors, 12 GB of memory | One small server |
 | Cloudflare static pages | Unlimited | All pages |
 | Cloudflare R2 | 10 GB, 1M writes, 10M reads a month | Under 1 GB, about 175,000 writes, 4 reads for a first plan and more as below |
-| Cloudflare Workers | 100,000 requests a day | Counts and feedback; also price files on a free address, enough for at most about 25,000 one-plan visits a day |
+| Cloudflare Workers | 100,000 requests a day | Counts, feedback and price files, enough for at most about 25,000 one-plan visits a day |
 | Cloudflare D1 | 100,000 row writes a day | A handful per visitor each month |
 
 A first plan makes 4 price requests: the index, the items and two hubs. Buy orders add 1, the first opened item adds up to 3 for the other hubs, and looking for newer prices adds more. Each is one Worker request and one R2 read.
@@ -413,7 +413,7 @@ A first plan makes 4 price requests: the index, the items and two hubs. Buy orde
 
 R2 is the one service that could bill for extra use, so a usage alert is set up before launch. Before relying on Oracle, we size the server so it isn't treated as idle, and we test moving the job to another machine.
 
-While building, the site uses a free Cloudflare address. The owner decides before launch whether to buy evehauler.com. The address is a setting, and on a switch the old address redirects to the new one.
+The site's address is evehauler.com, in use since January 2, 2027. The free Cloudflare address used before is turned off, not redirected: it was never shared, and a redirect would use a Worker request for every page and file.
 
 ## 8. Counts, feedback and search
 

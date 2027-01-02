@@ -479,6 +479,10 @@ test('age is rounded down', () => expect(ageText('2026-12-24T10:00:00Z', new Dat
   - The approved cargo hold design wins wherever its advice disagrees
 - A second stress test with the `break-ui` skill, covering every page in its final look
 - 25 hub pages, three guides, sitemap and page descriptions
+  - A heading of its own for each route, and a homepage title that says what the site is for
+  - Links from the homepage to the route pages
+  - Link previews for Discord and Reddit, with an image in the final look
+  - Google Search Console and Bing Webmaster Tools, once the sitemap is live
 - Anonymous monthly counts with an off switch, and a privacy page
 - Feedback form with spam protection
 - Data status section
@@ -491,7 +495,7 @@ test('age is rounded down', () => expect(ageText('2026-12-24T10:00:00Z', new Dat
 - One full week at 5 minutes on Oracle, and a practice move to another machine
 - ESI history fallback, if EVE Ref proves unreliable
 - R2 usage alert
-- Owner's decision on evehauler.com, plus redirects if the address changes
+- Done early: evehauler.com is the address, `www` redirects to it, and the free address is turned off
 - EVE forum post
 
 **Finished when** the owner is happy to share the link publicly.
