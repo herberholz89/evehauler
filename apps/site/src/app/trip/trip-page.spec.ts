@@ -799,6 +799,12 @@ describe('links to a trip', () => {
     await enter('Accounting', '5');
     expect([note(), message()]).toEqual(['', '']);
   });
+  test('the first value counts when a name is repeated', async () => {
+    await open(new FakePrices(), '/haul/jita/hek?budget=1000&budget=500&sell=now&sell=now&cargo=zero&cargo=120');
+    expect([field('Budget').value, field("How I'll sell").value]).toEqual(['1k', 'now']);
+    expect(message()).toBe("This link had a cargo space that can't be used, so the usual one is shown.");
+    expect(address()).toContain('cargo=60000&budget=1000&sell=now&');
+  });
   test('looking at one leaves the saved settings alone', async () => {
     await enter('Budget', '500M');
     const before = saved();

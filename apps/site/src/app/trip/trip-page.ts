@@ -252,7 +252,10 @@ export class TripPage {
     // The route checks that these are two different hubs.
     const { from, to } = this.#link.params as { from?: HubId; to?: HubId };
     if (!from || !to) return this.#service.showLink({});
-    const { values, ignored } = readTripLink(from, to, new URLSearchParams(this.#link.queryParams));
+    const params = this.#link.queryParamMap;
+    // A repeated name counts once, with its first value.
+    const query = new URLSearchParams(params.keys.map((name) => [name, params.get(name) ?? '']));
+    const { values, ignored } = readTripLink(from, to, query);
     this.#service.showLink(values);
     this.#opened.set({ settings: this.#settings(), ignored });
     void this.load();
