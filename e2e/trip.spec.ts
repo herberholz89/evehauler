@@ -453,6 +453,31 @@ test('the other pages have no accessibility problems', async ({ page }) => {
   await expectAccessible(page);
 });
 
+test("only Cloudflare's script for visitor statistics may come from elsewhere", async ({ page, problems }) => {
+  const HOST = 'https://static.cloudflareinsights.com';
+  await page.route(`${HOST}/**`, (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  await page.goto('/');
+  const loads = (url: string) =>
+    page.evaluate(
+      (src) =>
+        new Promise<boolean>((resolve) => {
+          const script = document.createElement('script');
+          script.src = src;
+          script.onload = () => resolve(true);
+          script.onerror = () => resolve(false);
+          document.head.append(script);
+        }),
+      url,
+    );
+  // Cloudflare adds the script with a version after its name.
+  expect(await loads(`${HOST}/beacon.min.js/v123`)).toBe(true);
+  expect(await loads(`${HOST}/beacon.min.js`)).toBe(true);
+  expect(problems).toEqual([]);
+  expect(await loads(`${HOST}/other.js`)).toBe(false);
+  // This one was blocked on purpose.
+  expect(problems.splice(0)).toEqual([expect.stringContaining('Content Security Policy')]);
+});
+
 test.describe('a link to a trip', () => {
   const TRIP = '/haul/amarr/hek?cargo=60000&budget=2000000000&sell=now&updates=rarely&items=10&return=10';
   const heading = (page: Page) => page.locator('#results-title');

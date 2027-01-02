@@ -423,6 +423,10 @@ The browser remembers only the last month it was counted. On the first visit of 
 
 Only totals are stored, with no ID, IP address or trip details. Counting is off if the visitor turns it off or their browser sends a Global Privacy Control signal **(call)**. Cloudflare Web Analytics covers page views.
 
+### Page views
+
+Cloudflare adds its script to the pages of evehauler.com by itself, and the site only allows it. Checked on January 2, 2027: it sets no cookies, and sends the address of the page without the trip settings. A page view is counted when a page opens, and not when the visitor changes hubs or settings on it, so the views of a trip are mostly visits from links and searches. Visitors who block the script aren't counted. The About page says what is counted.
+
 ### Feedback
 
 A message, an optional contact field, and the item, route and price time if opened from a profit panel. Cloudflare Turnstile and a rate limit block spam. Messages are treated as plain text everywhere. The owner reads them in the Cloudflare dashboard, and they are deleted after 12 months **(call)**.
@@ -434,7 +438,7 @@ The 25 hub pages, guides and About page are prepared in advance with their own t
 ## 9. Security, privacy and accessibility
 
 - Values from links, files and forms are checked before use, and nothing from them is inserted as HTML.
-- A strict content security policy is set.
+- A strict content security policy is set. The only script allowed from elsewhere is Cloudflare's for page views.
 - The refresh server's storage key can write only to the price file bucket. Keys never enter the repository.
 - The server accepts no public web traffic.
 - The site meets WCAG 2.2 AA: full keyboard use, visible focus, no meaning by color alone, and touch targets of about 44 pixels.
