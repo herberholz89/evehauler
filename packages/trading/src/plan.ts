@@ -167,6 +167,8 @@ class Option {
   }
 
   #affordable(budget: number): number {
+    // Taking off one cost after another can leave slightly less than 0 of a budget used up exactly.
+    if (budget <= 0) return 0;
     let quantity = 0;
     let left = budget;
     for (const [price, available] of this.candidate.levels) {

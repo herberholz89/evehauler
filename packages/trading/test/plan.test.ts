@@ -26,6 +26,18 @@ test('budget limits quantity', () => {
   // 40 at 100, then 5 at 110.
   expect(loaded(plan([{ typeId: 1 }], { budgetIsk: 4_600 }))).toEqual([[1, 45]]);
 });
+test('a budget can be used up exactly', () => {
+  // 63.70 + 2 × 68.00. Taking the costs off one by one leaves slightly less than 0.
+  const goods: Goods[] = [
+    { typeId: 1, from: { sell: [[63.7, 1]] } },
+    { typeId: 2, from: { sell: [[68, 2]] } },
+    { typeId: 3, from: { sell: [[72.8, 1]] } },
+  ];
+  expect(loaded(plan(goods, { budgetIsk: 199.7 }))).toEqual([
+    [2, 2],
+    [1, 1],
+  ]);
+});
 test('with one item allowed, the most profitable is picked', () => {
   const goods: Goods[] = [
     { typeId: 1 },

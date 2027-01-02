@@ -144,6 +144,78 @@ test('limits are never exceeded and quantities are positive whole numbers', asyn
   );
 });
 
+/** Prices in cents and volumes in hundredths of a m³, so that totals can be checked without rounding. */
+const exactGoods = fc.array(
+  fc.record({
+    volume: fc.integer({ min: 1, max: 500 }),
+    price: fc.integer({ min: 100, max: 100_000 }),
+    step: fc.integer({ min: 1, max: 1_000 }),
+    listed: fc.integer({ min: 1, max: 50 }),
+    /** Units at the higher price. */
+    dearer: fc.constantFrom(0, 0, 0, 10),
+    minimum: fc.integer({ min: 1, max: 5 }),
+    /** Whether the limits leave room for it. */
+    fits: fc.constantFrom(true, true, true, false),
+  }),
+  { minLength: 3, maxLength: 8 },
+);
+
+/** Most of these need the full search, so thousands of runs take longer than a test normally may. */
+const EXACT_TIMEOUT_MS = 60_000;
+
+test(
+  'limits that are used up exactly still give a plan',
+  async () => {
+    await fc.assert(
+      fc.property(exactGoods, fc.constantFrom('budget', 'cargo', 'both'), ways, (goods, tight, sell) => {
+        const costOf = ({ price, step, listed }: (typeof goods)[number], units: number) =>
+          price * units + step * Math.max(0, units - listed);
+        let cost = 0;
+        let volume = 0;
+        for (const one of goods) {
+          if (!one.fits) continue;
+          const units = one.listed + one.dearer;
+          cost += costOf(one, units);
+          volume += one.volume * units;
+        }
+        fc.pre(cost > 0);
+        const { items, from, to } = market(
+          goods.map(({ volume, price, step, listed, dearer, minimum }, i): Goods => {
+            const target = (price * 3) / 100;
+            const sell: SellLevel[] = [[price / 100, listed]];
+            if (dearer > 0) sell.push([(price + step) / 100, dearer]);
+            const buy: BuyOrder[] = [
+              [target * 1.1, 10, minimum],
+              [target, 100, 1],
+            ];
+            return {
+              typeId: i + 1,
+              volume: volume / 100,
+              from: { sell },
+              to: { sell: [], nearStock: 0, usualPrice: target, medianAverage: target, soldPerDay: 1_000, buy },
+            };
+          }),
+        );
+        const s: TripSettings = { ...settings, sell, updates: 'often', minReturn: 0 };
+        if (tight !== 'cargo') s.budgetIsk = cost / 100;
+        if (tight !== 'budget') s.cargoM3 = volume / 100;
+
+        const trip = planTrip(items, from, to, s);
+        for (const { line } of [...trip.load.map((line) => ({ line })), ...trip.others]) {
+          expect(Number.isInteger(line.quantity) && line.quantity > 0).toBe(true);
+        }
+        const total = (of: (one: (typeof goods)[number], units: number) => number) =>
+          trip.load.reduce((sum, line) => sum + of(goods[line.item.typeId - 1]!, line.quantity), 0);
+        expect(trip.load.length).toBeLessThanOrEqual(s.maxItems);
+        if (tight !== 'cargo') expect(total(costOf)).toBeLessThanOrEqual(cost);
+        if (tight !== 'budget') expect(total((one, units) => one.volume * units)).toBeLessThanOrEqual(volume);
+      }),
+      bulkRuns,
+    );
+  },
+  EXACT_TIMEOUT_MS,
+);
+
 test('every unit sold to a buy order earns money', async () => {
   await fc.assert(
     fc.property(fc.oneof(goodsList({ maxLength: 30, soldPerDay: 200 }), bulkGoods(8)), bulkLimits, (goods, limit) => {
