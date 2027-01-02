@@ -26,8 +26,10 @@ import { Clock } from '../shell/clock';
 import { CargoHold, holdLayout } from './cargo-hold';
 import { ColumnChoices } from './column-choices';
 import { HiddenTrades } from './hidden-trades';
+import { LeftOut } from './left-out';
+import { focusNear, LeftOutList } from './left-out-list';
 import { TripActions } from './trip-actions';
-import { emptyAdvice, leftOutText, routeText, warningText } from './trip-advice';
+import { changeText, emptyAdvice, leftOutText, routeText, warningItems, warningText } from './trip-advice';
 import { TripForm } from './trip-form';
 import { ignoredText, readTripLink, tripLink, tripTitle } from './trip-link';
 import { TripTable } from './trip-table';
@@ -36,7 +38,7 @@ const MINUTE_MS = 60_000;
 
 @Component({
   selector: 'app-trip-page',
-  imports: [CargoHold, ColumnChoices, HiddenTrades, TripActions, TripForm, TripTable],
+  imports: [CargoHold, ColumnChoices, HiddenTrades, LeftOutList, TripActions, TripForm, TripTable],
   template: `
     <h1>What should I haul?</h1>
     <app-trip-form (plan)="load()" />
@@ -116,7 +118,35 @@ const MINUTE_MS = 60_000;
         </dl>
 
         @for (warning of shown.warnings; track $index) {
-          <p class="notice warning">{{ warning }}</p>
+          <div class="notice warning">
+            <p>{{ warning.text }}</p>
+            @if (warning.items.length === 1) {
+              @for (item of warning.items; track item.typeId) {
+                <button type="button" [attr.aria-label]="'Leave out ' + item.name" (click)="leaveOut(item.typeId)">
+                  Leave out
+                </button>
+              }
+            } @else if (warning.items.length > 1) {
+              <details #choices [open]="warning.items.length <= mostListed">
+                <summary>Choose which to leave out</summary>
+                <ul>
+                  @for (item of warning.items; track item.typeId) {
+                    <li>
+                      <span>{{ item.name }}, {{ item.detail }}</span>
+                      <button
+                        type="button"
+                        class="link-button"
+                        [attr.aria-label]="'Leave out ' + item.name"
+                        (click)="leaveOutFrom(choices, $index, item.typeId)"
+                      >
+                        Leave out
+                      </button>
+                    </li>
+                  }
+                </ul>
+              </details>
+            }
+          </div>
         }
 
         @if (shown.trip.load.length > 0) {
@@ -135,6 +165,8 @@ const MINUTE_MS = 60_000;
             [destination]="shown.prices.destination"
             [settings]="shown.settings"
             [hiddenColumns]="hiddenColumns()"
+            [canLeaveOut]="true"
+            (leaveOut)="leaveOut($event)"
           />
           <app-trip-actions
             [lines]="shown.trip.load"
@@ -144,6 +176,21 @@ const MINUTE_MS = 60_000;
           />
         } @else {
           <p class="empty"><strong>No realistic trades fit these settings.</strong> {{ shown.advice }}</p>
+        }
+
+        <!-- Stays at the bottom of the screen until the page is scrolled down to it. Read out by the status above. -->
+        @if (change(); as done) {
+          <div class="left-out-message">
+            <p>{{ done.text }}</p>
+            @if (done.undo; as typeId) {
+              <button type="button" (click)="putBack([typeId])">Undo</button>
+            }
+            <button type="button" (click)="closeChange()">Close</button>
+          </div>
+        }
+
+        @if (shown.leftOut.length > 0) {
+          <app-left-out-list [items]="shown.leftOut" (putBack)="putBack($event)" />
         }
 
         @if (shown.trip.load.length > 0 || shown.others.length > 0) {
@@ -208,10 +255,22 @@ export class TripPage {
     return `${from}-${to}-${sell}`;
   });
 
+  readonly #leftOut = inject(LeftOut);
+  /** The last time an item was left out or put back, and the plan that gave. */
+  readonly #change = signal<{ text: string; undo?: number; result: unknown } | null>(null);
+  /** It goes away with the plan it was about. */
+  protected readonly change = computed(() => (this.#change()?.result === this.result() ? this.#change() : null));
+  /** Longer lists in a warning start closed. */
+  protected readonly mostListed = 5;
+
   /** What a link put on screen, and the names of its bad values. */
-  readonly #opened = signal<{ settings: Settings; ignored: string[] } | null>(null);
+  readonly #opened = signal<{ settings: Settings; leftOut: readonly number[]; ignored: string[] } | null>(null);
   /** Notes about a link go away once the visitor changes something, because they may be untrue after that. */
-  protected readonly showsLink = computed(() => this.#opened()?.settings === this.#settings());
+  protected readonly showsLink = computed(() => {
+    const opened = this.#opened();
+    const settings = this.#settings();
+    return opened?.settings === settings && opened.leftOut === this.#leftOut.on(settings.from, settings.to);
+  });
   protected readonly linkProblem = computed(() => (this.showsLink() ? ignoredText(this.#opened()?.ignored ?? []) : ''));
 
   /** Kept here, so that it lasts through a plan with no other trades. */
@@ -234,23 +293,34 @@ export class TripPage {
       sell,
       standings: all.standings[destination.hub],
     };
-    const trip = planTrip(statics.items, source, destination, settings);
+    const leftOutIds = this.#leftOut.on(source.hub, destination.hub);
+    // A link can name items that don't exist, or no longer do.
+    const leftOut = leftOutIds.flatMap((id) => statics.items.find(({ typeId }) => typeId === id) ?? []);
+    const isLeftOut = new Set(leftOutIds);
+    const items = statics.items.filter(({ typeId }) => !isLeftOut.has(typeId));
+    const trip = planTrip(items, source, destination, settings);
     const isEmpty = trip.load.length === 0;
-    const { path, query } = tripLink({ ...settings, route: all.route });
+    const inLink = { ...settings, route: all.route };
+    const { path, query } = tripLink(inLink);
+    const toShare = tripLink(
+      inLink,
+      leftOut.map(({ typeId }) => typeId),
+    );
     return {
       prices,
       settings,
       trip,
       path,
       query,
-      link: `${location.origin}${path}?${query}`,
+      link: `${location.origin}${path}?${toShare.query}`,
+      leftOut,
       title: `${HUBS[source.hub].name} to ${HUBS[destination.hub].name}`,
       route: routeText(statics.routes[`${source.hub}-${destination.hub}`][all.route]),
       colours: new Map(
         holdLayout(trip.load, settings.cargoM3).boxes.map(({ line, colour }) => [line.item.typeId, colour]),
       ),
-      warnings: tripWarnings(trip).map(warningText),
-      advice: isEmpty ? emptyAdvice(trip, source, destination, settings) : '',
+      warnings: tripWarnings(trip).map((warning) => ({ text: warningText(warning), items: warningItems(warning) })),
+      advice: isEmpty ? (leftOutAdvice(leftOut.length) ?? emptyAdvice(trip, source, destination, settings)) : '',
       others: trip.others.map(({ line }) => line),
       reasons: new Map(trip.others.map(({ line, reason }) => [line.item.typeId, leftOutText(reason, isEmpty)])),
     };
@@ -268,6 +338,8 @@ export class TripPage {
     if (this.loading()) return 'Loading prices';
     const result = this.result();
     if (!result || this.problem()) return '';
+    const change = this.change();
+    if (change) return change.text;
     const { load, profit } = result.trip;
     return load.length === 0
       ? 'No realistic trades fit these settings'
@@ -305,9 +377,10 @@ export class TripPage {
     const params = this.#link.queryParamMap;
     // A repeated name counts once, with its first value.
     const query = new URLSearchParams(params.keys.map((name) => [name, params.get(name) ?? '']));
-    const { values, ignored } = readTripLink(from, to, query);
+    const { values, leftOut, ignored } = readTripLink(from, to, query);
     this.#service.showLink(values);
-    this.#opened.set({ settings: this.#settings(), ignored });
+    if (leftOut) this.#leftOut.set(from, to, leftOut);
+    this.#opened.set({ settings: this.#settings(), leftOut: this.#leftOut.on(from, to), ignored });
     void this.load();
   }
 
@@ -333,6 +406,56 @@ export class TripPage {
     }
   }
 
+  protected leaveOut(typeId: number): void {
+    this.#changeLeftOut('Left out', [typeId], (items) => [...items, typeId]);
+  }
+
+  /** From a warning's list. The focus goes to the next item in it. */
+  protected leaveOutFrom(list: HTMLElement, place: number, typeId: number): void {
+    this.leaveOut(typeId);
+    focusNear(list, 'li button', place, this.#injector);
+  }
+
+  protected putBack(typeIds: number[]): void {
+    this.#changeLeftOut('Put back', typeIds, (items) => items.filter((id) => !typeIds.includes(id)));
+  }
+
+  #changeLeftOut(
+    change: 'Left out' | 'Put back',
+    typeIds: number[],
+    next: (items: readonly number[]) => readonly number[],
+  ): void {
+    const before = this.result();
+    if (!before) return;
+    const { source, destination, statics } = before.prices;
+    this.#leftOut.set(source.hub, destination.hub, next(this.#leftOut.on(source.hub, destination.hub)));
+    const after = this.result();
+    const names = typeIds.flatMap((id) => statics.items.find(({ typeId }) => typeId === id)?.name ?? []);
+    this.#change.set({
+      text: changeText(change, names, before.trip.profit, after?.trip.profit ?? 0),
+      undo: change === 'Left out' ? typeIds[0] : undefined,
+      result: after,
+    });
+    this.#keepFocus();
+  }
+
+  protected closeChange(): void {
+    this.#change.set(null);
+    this.#keepFocus();
+  }
+
+  /** If the button that was pressed goes away, and nothing takes its place, the heading gets the focus. */
+  #keepFocus(): void {
+    afterNextRender(
+      {
+        read: () => {
+          if (document.activeElement === document.body) this.heading()?.nativeElement.focus({ preventScroll: true });
+        },
+      },
+      { injector: this.#injector },
+    );
+  }
+
   /** The notice about newer prices is about to go. If the focus is there, it moves to the heading of the plan. */
   #leaveNotice(): void {
     if (!this.newerNotice()?.nativeElement.contains(document.activeElement)) return;
@@ -346,6 +469,13 @@ export class TripPage {
   protected reload(): void {
     location.reload();
   }
+}
+
+function leftOutAdvice(count: number): string | null {
+  if (count === 0) return null;
+  return count === 1
+    ? '1 item is left out. Put it back, or change your settings.'
+    : `${formatNumber(count)} items are left out. Put some back, or change your settings.`;
 }
 
 /** Columns change only what is shown. */

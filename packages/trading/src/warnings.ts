@@ -6,10 +6,10 @@ import type { Trip } from './plan.ts';
 
 /** Shares are fractions of the money spent, or of the load's profit. */
 export type TripWarning =
-  | { kind: 'one-item'; name: string; share: number }
+  | { kind: 'one-item'; typeId: number; name: string; share: number }
   | { kind: 'few-buyers'; orders: 1 | 2; share: number }
-  /** How many items have a lot of stock listed already, and the one with the most days of sales. */
-  | { kind: 'stock-listed'; items: number; name: string; days: number };
+  /** The items with a lot of stock listed already, those with the most days of sales first. */
+  | { kind: 'stock-listed'; items: { typeId: number; name: string; days: number }[] };
 
 const LARGEST_SHARE = 0.4;
 
@@ -18,7 +18,8 @@ export function tripWarnings(trip: Trip): TripWarning[] {
 
   const dearest = [...trip.load].sort((a, b) => b.cost - a.cost)[0];
   if (dearest && isTooLarge(dearest.cost / trip.cost)) {
-    warnings.push({ kind: 'one-item', name: dearest.item.name, share: dearest.cost / trip.cost });
+    const { typeId, name } = dearest.item;
+    warnings.push({ kind: 'one-item', typeId, name, share: dearest.cost / trip.cost });
   }
 
   // A load that is listed has no buy orders, so both are 0.
@@ -29,11 +30,11 @@ export function tripWarnings(trip: Trip): TripWarning[] {
     warnings.push({ kind: 'few-buyers', orders: 2, share: (best + next) / trip.profit });
   }
 
-  const crowded = trip.load.filter(({ listedDays }) => isCrowded(listedDays));
-  const [most] = [...crowded].sort((a, b) => b.listedDays - a.listedDays);
-  if (most) {
-    warnings.push({ kind: 'stock-listed', items: crowded.length, name: most.item.name, days: most.listedDays });
-  }
+  const crowded = trip.load
+    .filter(({ listedDays }) => isCrowded(listedDays))
+    .sort((a, b) => b.listedDays - a.listedDays)
+    .map(({ item: { typeId, name }, listedDays }) => ({ typeId, name, days: listedDays }));
+  if (crowded.length > 0) warnings.push({ kind: 'stock-listed', items: crowded });
 
   return warnings;
 }

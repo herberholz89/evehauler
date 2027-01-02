@@ -44,6 +44,24 @@ test('only what a link may hold is written or read', () => {
     ignored: [],
   });
 });
+describe('items left out', () => {
+  test('read back in the same order, and are not written when there are none', () => {
+    const { query } = tripLink(DEFAULT_SETTINGS, [34, 2048]);
+    expect(query).toMatch(/&without=34-2048$/);
+    expect(read(query)).toMatchObject({ leftOut: [34, 2048], ignored: [] });
+    expect(tripLink(DEFAULT_SETTINGS, []).query).not.toContain('without');
+  });
+  test('a link that says nothing about them is told apart from a list that is bad', () => {
+    expect(read('cargo=5').leftOut).toBeUndefined();
+    for (const bad of ['', '<b>', '34-', '-34', '34,35', '1.5', '0', '99999999999999999999']) {
+      expect(read(`without=${encodeURIComponent(bad)}`)).toMatchObject({
+        leftOut: [],
+        ignored: ['items to leave out'],
+      });
+    }
+  });
+  test('a repeated item counts once', () => expect(read('without=34-35-34').leftOut).toEqual([34, 35]));
+});
 test.each([
   ['cargo', 'cargo space'],
   ['budget', 'budget'],
@@ -69,6 +87,11 @@ test.each([
   [
     ['cargo space', 'budget', 'route'],
     "This link had a cargo space, a budget and a route that can't be used, so the usual ones are shown.",
+  ],
+  [['items to leave out'], "This link's list of items to leave out can't be used, so nothing was left out."],
+  [
+    ['budget', 'items to leave out'],
+    "This link had a budget that can't be used, so the usual one is shown. Its list of items to leave out can't be used, so nothing was left out.",
   ],
   [['how to sell'], "This link had a choice of how to sell that can't be used, so the usual one is shown."],
 ])('ignoring %j says "%s"', (ignored, text) => expect(ignoredText(ignored)).toBe(text));

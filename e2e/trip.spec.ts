@@ -544,3 +544,42 @@ test.describe('a link to a trip', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
   });
 });
+
+test('an item is left out, put back, and left out again through a link', async ({ page, context }) => {
+  await plan(page);
+  const names = await itemNames(page).allTextContents();
+  const first = names[0]!.trim();
+  const table = page.locator('.load');
+  const leave = table.getByRole('button', { name: `Leave out ${first}`, exact: true });
+  await leave.focus();
+  await page.keyboard.press('Enter');
+
+  const message = page.locator('.left-out-message');
+  await expect(message).toContainText(`Left out ${first}. Expected profit went from 104M ISK to`);
+  await expect(message).toBeInViewport({ ratio: 1 });
+  await expect(status(page)).toHaveText(await message.locator('p').innerText());
+  await expect(itemNames(page).filter({ hasText: first })).toHaveCount(0);
+  const focused = page.locator(':focus');
+  await expect(focused).toHaveText('Leave out');
+  await expect(focused).toBeInViewport();
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+
+  // The link can't be read from the clipboard everywhere, so refuse it and read the box.
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }));
+  await page.getByRole('button', { name: 'Copy link' }).click();
+  const link = await page.getByLabel('Copy this text').inputValue();
+  expect(link).toMatch(/&without=\d+$/);
+  expect(page.url()).not.toContain('without');
+
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(profitOf(page)).toHaveText('104M ISK');
+  await expect(page.locator('.left-out')).toHaveCount(0);
+
+  const other = await context.newPage();
+  await other.clock.setFixedTime(SAMPLE_TIME);
+  await other.goto(link);
+  await expect(other.locator('.left-out li strong')).toHaveText([first]);
+  await expect(itemNames(other).filter({ hasText: first })).toHaveCount(0);
+  await other.close();
+});

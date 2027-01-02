@@ -117,6 +117,10 @@ Below the strip, from top to bottom:
 
 Changing a field after the first plan updates the result straight away.
 
+**Leaving items out.** Every item in the load has a "Leave out" button, and so do the items a warning names. The trip is planned again at once from the prices on the page, so other trades can take the space and budget, and other quantities may change. A message says what happened to the profit and offers to undo it. "Left out of this plan", under the actions, lists the items and puts back one or all of them.
+
+Items left out belong to one route and last until the page is reloaded, through new settings and newer prices. They are never saved, because a forgotten choice would quietly lower every later plan.
+
 ### 4.3 Supply gaps
 
 Fields: hub to supply, buy from (any hub by default), stock below (3 days), and sells at least (5M ISK a day).
@@ -388,7 +392,7 @@ The last 12 versions of each hub file and its buy file are kept, about an hour, 
 
 ### 6.5 Links and saved settings
 
-Trips have readable addresses, such as `/haul/jita/dodixie?cargo=60000&budget=2000000000`. A link holds the trip settings but not skills or standings, which are personal **(call)**. The page tells the visitor that results use current prices and their own skills.
+Trips have readable addresses, such as `/haul/jita/dodixie?cargo=60000&budget=2000000000`. The "Copy link" button adds the items left out (4.2), by type ID, such as `&without=34-2048`. The address bar doesn't, so that a reload brings them back. IDs that don't exist are skipped. A link holds the trip settings but not skills or standings, which are personal **(call)**. The page tells the visitor that results use current prices and their own skills.
 
 Settings, skills and build costs are stored only in the visitor's browser.
 

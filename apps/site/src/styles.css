@@ -54,6 +54,7 @@ app-trip-actions,
 app-column-choices,
 app-item-panel,
 app-hidden-trades,
+app-left-out-list,
 app-about-page,
 app-not-found-page {
   display: block;
@@ -324,6 +325,7 @@ legend {
 
 .notice button,
 .actions button,
+.left-out-message button,
 .show-all {
   padding-inline: 1rem;
   background: var(--surface);
@@ -340,6 +342,91 @@ legend {
 
 .notice.warning {
   overflow-wrap: anywhere;
+}
+
+/* A quiet button inside a row */
+.load .link-button,
+.notice .link-button,
+.link-button {
+  padding-inline: 0.25rem;
+  color: var(--amber-dark);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+}
+
+.warning ul,
+.left-out ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.warning details,
+.warning > p:last-child {
+  margin: 0;
+}
+
+.warning li,
+.left-out li {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  padding-block: 0.25rem;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--line);
+}
+
+.warning li button,
+.left-out li button {
+  flex: none;
+  margin-left: auto;
+}
+
+.left-out {
+  max-width: 42rem;
+  margin-top: 1.25rem;
+}
+
+.left-out ul {
+  border-bottom: 1px solid var(--line);
+}
+
+.left-out-message {
+  position: sticky;
+  z-index: 1;
+  bottom: 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  margin-top: 1.25rem;
+  padding: 0.5rem 0.75rem;
+  color: var(--surface);
+  background: var(--ink);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+}
+
+.left-out-message p {
+  flex: 1 1 16rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.left-out-message button {
+  color: var(--ink);
+}
+
+.left-out-message button:focus-visible {
+  outline-color: var(--amber);
+}
+
+/* So that the message never covers what has the focus */
+html:has(.left-out-message) {
+  scroll-padding-bottom: 9rem;
 }
 
 .notice.newer {
@@ -903,6 +990,14 @@ dt {
   .load td {
     padding: 0;
     border: 0;
+  }
+
+  .load .leave-out {
+    grid-column: 1 / -1;
+  }
+
+  .load .leave-out .link-button {
+    padding-inline: 0;
   }
 
   .load .reason {

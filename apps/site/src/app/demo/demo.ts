@@ -115,7 +115,8 @@ function demoFetch(choice: Choice): PriceFetch {
       soldPerDay,
       daysSold14: 14,
       daysSold30: 30,
-      nearStock: soldPerDay / 2,
+      // In the worst case, some items with low competition have years of sales listed.
+      nearStock: isWorst && item.typeId % 9 < 2 ? soldPerDay * 1_234 : soldPerDay / 2,
       fairStock: Math.round(soldPerDay * (1 + (item.typeId % 5))),
       usualStock: null,
       updated3h: item.typeId % 4,
