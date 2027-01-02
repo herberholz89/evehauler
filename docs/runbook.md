@@ -21,7 +21,7 @@ Commands that start with `npx wrangler` run on your own computer, from `apps/wor
 
 1. Create an account or use one you have, and turn on R2. It may ask for a payment card, though this site should stay far inside the free allowance.
 
-   An account's free allowances are shared by everything in it: 100,000 Worker requests a day, 5 scheduled jobs (this site uses 1) and R2's storage. If one project uses up the day's requests, the others stop too until midnight UTC. The `<your-name>` part of the Worker's spare address, `evehauler.<your-name>.workers.dev`, is also shared.
+   An account's free allowances are shared by everything in it: 100,000 Worker requests a day, 5 scheduled jobs (this site uses 1) and R2's storage. If one project uses up the day's requests, the others stop too until midnight UTC.
 
 2. Create the bucket. Keep its public access off, because the Worker serves the files.
 
@@ -44,9 +44,11 @@ Commands that start with `npx wrangler` run on your own computer, from `apps/wor
    npx wrangler deploy
    ```
 
-   The site is now online, but says that prices can't be loaded until the refresh job has run.
+   The Worker has no address of its own, so the site can be opened once the domain is connected in the next step. It says that prices can't be loaded until the refresh job has run.
 
 6. Connect the domain. `evehauler.com` is registered at Namecheap and uses Cloudflare's nameservers. In the `evehauler` Worker, open **Domains** and add `evehauler.com` as a custom domain. Cloudflare creates the DNS record and the certificate. If it says that a record already exists, delete the old one under the domain's **DNS → Records** first.
+
+   To send `www` to the main address, add a proxied `A` record named `www` with the address `192.0.2.1`, which is only a placeholder. Then, under **Rules**, deploy the **Redirect from WWW to root** template.
 
 7. See the visitor statistics. In the dashboard, open **Web Analytics** and choose `evehauler.com`. If it isn't there, add it and keep the automatic setup, because the site allows only the script that Cloudflare adds by itself. **Manage site** can leave out visitors from the EU or turn it off. If you turn it off, take the Privacy section on the About page out too.
 
@@ -171,7 +173,7 @@ The job used up to 442 MB in a test with the 650 MB limit. If the job keeps rest
 
 If a release also changes the refresh job, update the job first with step 5, and wait for a round where all five hubs say `published`. Otherwise the site may look for files that aren't there yet.
 
-On GitHub, open **Actions → Deploy → Run workflow** on `main`. It runs every check first and stops if one fails. Then open the address it prints, and plan a trip.
+On GitHub, open **Actions → Deploy → Run workflow** on `main`. It runs every check first and stops if one fails. Then open https://evehauler.com and plan a trip.
 
 If Cloudflare refuses the token, check that its scope still names `evehauler`. Don't widen it to the whole account. You can always deploy with your own login, as in **Cloudflare** step 5.
 
