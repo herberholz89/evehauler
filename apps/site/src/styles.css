@@ -50,6 +50,7 @@ app-trip-page,
 app-trip-form,
 app-cargo-hold,
 app-trip-table,
+app-trip-actions,
 app-item-panel,
 app-hidden-trades,
 app-about-page,
@@ -104,7 +105,8 @@ a {
 
 button,
 input,
-select {
+select,
+textarea {
   min-height: 2.75rem;
   font: inherit;
   color: inherit;
@@ -199,7 +201,8 @@ label {
 }
 
 input,
-select {
+select,
+textarea {
   width: 100%;
   padding: 0.4rem 0.6rem;
   background: var(--surface);
@@ -318,7 +321,9 @@ legend {
   margin: 0 0 0.5rem;
 }
 
-.notice button {
+.notice button,
+.actions button,
+.show-all {
   padding-inline: 1rem;
   background: var(--surface);
   border: 1px solid var(--control);
@@ -668,6 +673,51 @@ dt {
   display: none;
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-top: 1.25rem;
+}
+
+.actions p {
+  margin: 0;
+}
+
+.refused {
+  gap: 0.4rem; /* keeps the outline of the box off its label */
+  max-width: 42rem;
+  margin-top: 0.75rem;
+}
+
+/* A link has no spaces to break at. */
+.refused textarea {
+  overflow-wrap: anywhere;
+}
+
+.column-choices fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+}
+
+.column-choices label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 2.75rem;
+  color: inherit;
+  cursor: pointer;
+}
+
+.column-choices input {
+  width: 1.25rem;
+  min-height: 1.25rem;
+  margin: 0;
+  accent-color: var(--amber-dark);
+}
+
 .empty {
   padding: 1rem;
   background: var(--surface);
@@ -694,10 +744,6 @@ dt {
 
 .show-all {
   margin-top: 0.75rem;
-  padding-inline: 1rem;
-  background: var(--surface);
-  border: 1px solid var(--control);
-  border-radius: var(--radius);
 }
 
 .hidden-trades ul {

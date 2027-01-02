@@ -77,6 +77,28 @@ test('one damaged value does not lose the others', () => {
     standings: { ...DEFAULT_SETTINGS.standings, jita: { faction: 0, corporation: 3 } },
   });
 });
+test.each([
+  ['stock', []],
+  [{ 0: 'stock' }, []],
+  [null, []],
+  [
+    ['stock', 'name', 'profit', 'weight', 7, null, ['buy'], 'stock', 'buy'],
+    ['buy', 'stock'],
+  ],
+])('saved hidden columns %j are checked', (hiddenColumns, good) => {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, budgetIsk: 5e8, hiddenColumns }));
+  expect(open().settings()).toEqual({ ...DEFAULT_SETTINGS, budgetIsk: 5e8, hiddenColumns: good });
+});
+test('hidden columns survive a reload, and can be shown again', () => {
+  const service = open();
+  service.showColumn('stock', false);
+  service.showColumn('buy', false);
+  service.showColumn('buy', false);
+  expect([...open().settings().hiddenColumns].sort()).toEqual(['buy', 'stock']);
+  service.showColumn('stock', true);
+  expect(service.settings().hiddenColumns).toEqual(['buy']);
+  expect(open().settings().hiddenColumns).toEqual(['buy']);
+});
 test('the same hub saved twice falls back to the default route', () => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ from: 'hek', to: 'hek' }));
   expect(open().settings()).toMatchObject({ from: DEFAULT_SETTINGS.from, to: DEFAULT_SETTINGS.to });
@@ -158,6 +180,13 @@ describe('a link', () => {
       ...DEFAULT_SETTINGS.standings,
       dodixie: { faction: 3, corporation: 0 },
     });
+  });
+  test('does not undo columns hidden in another tab since', () => {
+    const service = open();
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, hiddenColumns: ['stock'] }));
+    service.showColumn('buy', false);
+    expect([...saved().hiddenColumns].sort()).toEqual(['buy', 'stock']);
+    expect(service.settings().hiddenColumns).toEqual(['buy']);
   });
   test('does not lose earlier changes in a browser that refuses storage', () => {
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {

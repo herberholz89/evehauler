@@ -12,8 +12,8 @@ import {
 import type { HubFile, Line, TripSettings } from '@evehauler/trading';
 import { formatIsk, formatNumber } from '../settings/amount';
 import { ItemPanel } from './item-panel';
-import { COLUMNS } from './trip-columns';
-import type { ColumnId } from './trip-columns';
+import { COLUMNS, columnsFor } from './trip-columns';
+import type { Column, ColumnId } from './trip-columns';
 
 interface Sort {
   column: ColumnId;
@@ -81,15 +81,16 @@ const FIRST_ROWS = 20;
                 {{ line.item.name }}
               </button>
             </th>
-            <td role="cell" class="number" data-label="Quantity">{{ number(line.quantity) }}</td>
-            <td role="cell" class="number" data-label="Buy at">{{ isk(line.averageBuy) }}</td>
-            <td role="cell" class="number" data-label="Sell at">{{ isk(line.sellPrice) }}</td>
-            <td role="cell" class="number" data-label="m³">{{ number(line.volume) }}</td>
-            <td role="cell" class="number" data-label="Stock there">{{ number(stock(line)) }}</td>
-            @if (settings().sell === 'list') {
-              <td role="cell" data-label="Competition">{{ line.competition }}</td>
+            @for (column of amounts(); track column.id) {
+              <td
+                role="cell"
+                [class.number]="column.isNumber"
+                [class.profit]="column.id === 'profit'"
+                [attr.data-label]="column.name"
+              >
+                {{ cell(column, line) }}
+              </td>
             }
-            <td role="cell" class="number profit" data-label="Profit">{{ isk(line.profit) }}</td>
             @if (hasReasons()) {
               <td role="cell" class="reason" data-label="Why not loaded">{{ reasons().get(id) }}</td>
             }
@@ -125,6 +126,7 @@ export class TripTable {
   readonly source = input.required<HubFile>();
   readonly destination = input.required<HubFile>();
   readonly settings = input.required<TripSettings>();
+  readonly hiddenColumns = input.required<ColumnId[]>();
 
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   readonly #injector = inject(Injector);
@@ -132,10 +134,11 @@ export class TripTable {
   protected readonly id = computed(() => this.name().toLowerCase().replaceAll(' ', '-'));
   protected readonly hasReasons = computed(() => this.reasons().size > 0);
 
-  /** Nobody can undercut a sale to a buy order, so competition is only for listing. */
   protected readonly columns = computed(() =>
-    COLUMNS.filter(({ id }) => id !== 'competition' || this.settings().sell === 'list'),
+    columnsFor(this.settings().sell).filter(({ id }) => !this.hiddenColumns().includes(id)),
   );
+  /** Every column after the item's name, which has a button. */
+  protected readonly amounts = computed(() => this.columns().filter(({ id }) => id !== 'name'));
   readonly #chosenSort = signal<Sort>(BY_PROFIT);
   /** A choice by a column that isn't shown is kept until the column is back. */
   protected readonly sort = computed(() => {
@@ -195,8 +198,12 @@ export class TripTable {
     });
   }
 
-  protected stock(line: Line): number {
-    return this.destination().items[line.item.typeId]?.fairStock ?? 0;
+  protected cell(column: Column, line: Line): string {
+    if (column.id === 'competition') return line.competition;
+    const value = Number(column.value(line, this.destination()));
+    return column.id === 'buy' || column.id === 'sell' || column.id === 'profit'
+      ? formatIsk(value)
+      : formatNumber(value);
   }
 
   /** Names start from A and numbers from the highest. Choosing the same column again turns it round. */
@@ -215,7 +222,6 @@ export class TripTable {
   }
 
   protected readonly number = formatNumber;
-  protected readonly isk = formatIsk;
 }
 
 function compare(a: number | string, b: number | string): number {

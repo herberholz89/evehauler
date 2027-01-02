@@ -631,6 +631,283 @@ describe('cargo hold', () => {
   });
 });
 
+describe('taking the plan away', () => {
+  const LINK =
+    '/haul/jita/dodixie?cargo=60000&budget=2000000000&sell=list&updates=rarely&items=10&return=10&route=safe';
+  const actions = () => page.querySelector<HTMLElement>('app-trip-actions')!;
+  const status = () => actions().querySelector('[aria-live]')!;
+  const box = () => page.querySelector<HTMLTextAreaElement>('textarea');
+  const button = (name: string) => all('app-trip-actions button').find((element) => text(element) === name)!;
+  let copied: string[];
+  let refuses: boolean;
+  /** What a slow clipboard waits for. */
+  let wait: Promise<void>;
+
+  beforeEach(() => {
+    copied = [];
+    refuses = false;
+    wait = Promise.resolve();
+    const writeText = async (value: string) => {
+      await wait;
+      if (refuses) throw new DOMException('no', 'NotAllowedError');
+      copied.push(value);
+    };
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  });
+  afterEach(() => void Reflect.deleteProperty(navigator, 'clipboard'));
+
+  test('comes between the load and the other trades, and not with an empty load', async () => {
+    const fake = new FakePrices();
+    fake.add(101, 'Contested', { updated24h: 10 });
+    await open(fake);
+    expect(actions()).toBeNull();
+    await plan();
+    const parts = all('app-trip-table, app-trip-actions, .others, app-hidden-trades');
+    expect(parts.map((part) => part.localName)).toEqual([
+      'app-trip-table',
+      'app-trip-actions',
+      'details',
+      'app-hidden-trades',
+    ]);
+    await enter('Budget', '1');
+    expect(page.querySelector('.others')).not.toBeNull();
+    expect(actions()).toBeNull();
+  });
+  test('the shopping list is copied in the usual order, whatever the table is sorted by', async () => {
+    await plan();
+    await click('Item');
+    expect(items()[0]).toBe('Gadget');
+    button('Copy shopping list').focus();
+    await click('Copy shopping list');
+    expect(copied).toEqual(['Widget\t60\nGadget\t60\nSprocket\t60']);
+    expect(text(status())).toBe('Shopping list copied');
+    expect(document.activeElement).toBe(button('Copy shopping list'));
+    expect(box()).toBeNull();
+  });
+  test('the link starts with the address of the site, and has nothing personal', async () => {
+    await enter('Accounting', '5');
+    await enter('Faction standing', '7');
+    await plan();
+    await click('Copy link');
+    expect(copied).toEqual([location.origin + LINK]);
+    expect(text(status())).toBe('Link copied');
+  });
+  test('each copy changes the text of the same status, so that it is read out again', async () => {
+    await plan();
+    const element = status();
+    expect(element.textContent).toBe('');
+    const said = [];
+    for (let i = 0; i < 3; i++) {
+      await click('Copy link');
+      said.push(element.textContent);
+      expect(text(element)).toBe('Link copied');
+    }
+    expect(said[1]).not.toBe(said[0]);
+    expect(said[2]).not.toBe(said[1]);
+    expect(status()).toBe(element);
+  });
+  test('the status does not outlive the plan that was copied', async () => {
+    await plan();
+    await click('Copy link');
+    await enter('Cargo space', '120');
+    expect(text(status())).toBe('');
+  });
+  test('a plan whose prices did not load changes nothing that is copied', async () => {
+    await plan();
+    prices.down = true;
+    await enter('To', 'hek');
+    await enter("How I'll sell", 'now');
+    await click('Copy link');
+    await click('Copy shopping list');
+    expect(copied).toEqual([location.origin + LINK, 'Widget\t60\nGadget\t60\nSprocket\t60']);
+  });
+
+  test.each(['refuses', 'is missing'])('when the clipboard %s, the text is in a box, selected', async (how) => {
+    refuses = true;
+    if (how === 'is missing') Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    await plan();
+    await click('Copy shopping list');
+    expect(field('Copy this text')).toBe(box());
+    expect(box()!.value).toBe('Widget\t60\nGadget\t60\nSprocket\t60');
+    expect(box()!.readOnly).toBe(true);
+    expect(document.activeElement).toBe(box());
+    expect([box()!.selectionStart, box()!.selectionEnd]).toEqual([0, box()!.value.length]);
+    expect(text(status())).toBe('');
+
+    await click('Copy link');
+    expect(all('textarea')).toHaveLength(1);
+    expect(box()!.value).toBe(location.origin + LINK);
+    expect([box()!.selectionStart, box()!.selectionEnd]).toEqual([0, box()!.value.length]);
+  });
+  test('the box follows the plan, without taking the focus, and goes away after a copy', async () => {
+    refuses = true;
+    await plan();
+    await click('Copy link');
+    field('Cargo space').focus();
+    await enter('Cargo space', '120');
+    expect(box()!.value).toContain('cargo=120&');
+    expect(document.activeElement).toBe(field('Cargo space'));
+
+    box()!.focus();
+    await enter('Cargo space', '5000');
+    expect(document.activeElement).toBe(box());
+    expect([box()!.selectionStart, box()!.selectionEnd]).toEqual([0, box()!.value.length]);
+
+    refuses = false;
+    await click('Copy link');
+    expect(box()).toBeNull();
+    expect(text(status())).toBe('Link copied');
+  });
+  test('a late refusal shows the plan that is on screen by then', async () => {
+    let answer = () => {};
+    wait = new Promise((resolve) => (answer = resolve));
+    refuses = true;
+    await plan();
+    await click('Copy link');
+    await enter('Cargo space', '120');
+    answer();
+    await settle();
+    expect(box()!.value).toContain('cargo=120&');
+  });
+  test('a late refusal does nothing once there is no load', async () => {
+    let answer = () => {};
+    wait = new Promise((resolve) => (answer = resolve));
+    refuses = true;
+    await plan();
+    await click('Copy link');
+    await enter('Budget', '1');
+    answer();
+    await settle();
+    expect(box()).toBeNull();
+  });
+
+  test('the CSV has every column, a mark that tells spreadsheets it is UTF-8, and a name', async () => {
+    const files: Blob[] = [];
+    const clicked: { href: string; download: string }[] = [];
+    const released: string[] = [];
+    Object.assign(URL, {
+      createObjectURL: (file: Blob) => `blob:${files.push(file)}`,
+      revokeObjectURL: (address: string) => released.push(address),
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push({ href: this.href, download: this.download });
+    });
+    await open(new FakePrices({ dodixie: '2026-12-24T09:58:30.000Z' }));
+    await plan();
+    field('Stock there').click();
+    await settle();
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    button('Download CSV').click();
+    expect(clicked).toEqual([{ href: 'blob:1', download: 'jita-to-dodixie-2026-12-24T09-58.csv' }]);
+    expect(released).toEqual([]);
+    vi.runAllTimers();
+    expect(released).toEqual(['blob:1']);
+    vi.useRealTimers();
+
+    expect(files[0]!.type).toBe('text/csv;charset=utf-8');
+    const bytes = new Uint8Array(await files[0]!.arrayBuffer());
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    const lines = new TextDecoder().decode(bytes).split('\r\n');
+    expect(lines).toHaveLength(5);
+    expect(lines[0]).toBe('Item,Quantity,Buy at,Sell at,m³,Stock there,Competition,Profit,Cost');
+    expect(lines[1]).toBe('Widget,60,100,200,120,50,Low,4740,6000');
+  });
+});
+
+describe('choosing columns', () => {
+  const ALL = ['Item', 'Quantity', 'Buy at', 'Sell at', 'm³', 'Stock there', 'Competition', 'Profit'];
+  const headings = (table = 0) => [...all('.load')[table]!.querySelectorAll('thead th')].map(text);
+  const choices = () => all('.column-choices label').map(text);
+  const sorts = () => [...field('Sort by').options].map(text);
+  const sortedBy = () => all('.load th[aria-sort]').map((th) => `${text(th)} ${th.getAttribute('aria-sort')}`);
+  const without = (...names: string[]) => ALL.filter((name) => !names.includes(name));
+  async function tick(name: string) {
+    field(name).click();
+    await settle();
+  }
+
+  test('offers all but the item and its profit, and hides one in both tables and the sort list', async () => {
+    const fake = new FakePrices();
+    fake.add(101, 'Contested', { updated24h: 10 });
+    await open(fake);
+    await plan();
+    await toggle('Other trades');
+    expect(choices()).toEqual(without('Item', 'Profit'));
+    expect(field('Stock there').checked).toBe(true);
+    await tick('Stock there');
+    expect(headings(0)).toEqual(without('Stock there'));
+    expect(headings(1)).toEqual([...without('Stock there'), 'Why not loaded']);
+    expect(cells('Stock there')).toEqual([]);
+    expect(all('.load')[0]!.querySelectorAll('tbody tr:first-child > *')).toHaveLength(7);
+    for (const select of all('.sort-by select')) expect(text(select)).not.toContain('Stock there');
+
+    await open(fake);
+    await plan();
+    expect(field('Stock there').checked).toBe(false);
+    expect(headings()).toEqual(without('Stock there'));
+    await tick('Stock there');
+    expect(headings()).toEqual(ALL);
+    expect(cells('Stock there')).toEqual(['50', '50', '400']);
+  });
+  test('every one of them can be hidden, and an open item still fits the table', async () => {
+    await plan();
+    await click('Widget');
+    for (const name of choices()) await tick(name);
+    expect(headings()).toEqual(['Item', 'Profit']);
+    expect(page.querySelector('.panel-row td')!.getAttribute('colspan')).toBe('2');
+  });
+  test('hiding the sorted one sorts by profit again', async () => {
+    await plan();
+    await click('Stock there');
+    expect(items()[0]).toBe('Sprocket');
+    await tick('Stock there');
+    expect(sortedBy()).toEqual(['Profit descending']);
+    expect(field('Sort by').value).toBe('profit-down');
+    expect(items()).toEqual(['Widget', 'Gadget', 'Sprocket']);
+  });
+  test('works together with selling right away, which has no competition', async () => {
+    await plan();
+    await tick('Competition');
+    await enter("How I'll sell", 'now');
+    expect(choices()).toEqual(without('Item', 'Profit', 'Competition'));
+    await tick('Buy at');
+    expect(headings()).toEqual(without('Competition', 'Buy at'));
+    await enter("How I'll sell", 'list');
+    expect(headings()).toEqual(without('Competition', 'Buy at'));
+    await tick('Competition');
+    expect(headings()).toEqual(without('Buy at'));
+    await enter("How I'll sell", 'now');
+    expect(headings()).toEqual(without('Competition', 'Buy at'));
+    expect(sorts().some((sort) => sort.startsWith('Competition'))).toBe(false);
+    await enter("How I'll sell", 'list');
+    expect(headings()).toEqual(without('Buy at'));
+  });
+  test.each(['"stock"', '{"stock":true}', '["weight","name","profit",null]'])(
+    'a damaged saved list %s shows them all',
+    async (damaged) => {
+      localStorage.setItem(STORAGE_KEY, `{"hiddenColumns":${damaged}}`);
+      await open();
+      await plan();
+      expect(headings()).toEqual(ALL);
+    },
+  );
+  test('changes nothing about a linked plan or its notes, and saves nothing else', async () => {
+    await open(new FakePrices(), '/haul/jita/hek?budget=lots&cargo=120');
+    const address = TestBed.inject(Location).path();
+    await tick('Stock there');
+    expect(headings()).toEqual(without('Stock there'));
+    expect(page.querySelector('.link-note')).not.toBeNull();
+    expect(text(page.querySelector('.link-problem'))).toContain('budget');
+    expect(TestBed.inject(Location).path()).toBe(address);
+    expect(address).not.toContain('stock');
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toMatchObject({
+      to: 'dodixie',
+      cargoM3: 60_000,
+      hiddenColumns: ['stock'],
+    });
+  });
+});
+
 describe('age of the prices', () => {
   const header = () => text(page.querySelector('header .age'));
   test('the header shows the older of the two hubs', async () => {

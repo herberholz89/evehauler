@@ -12,6 +12,7 @@ import type { Settings } from '../settings/settings.service';
 import { Clock } from '../shell/clock';
 import { CargoHold, holdLayout } from './cargo-hold';
 import { HiddenTrades } from './hidden-trades';
+import { TripActions } from './trip-actions';
 import { emptyAdvice, leftOutText, routeText, warningText } from './trip-advice';
 import { TripForm } from './trip-form';
 import { ignoredText, readTripLink, tripLink, tripTitle } from './trip-link';
@@ -21,7 +22,7 @@ const MINUTE_MS = 60_000;
 
 @Component({
   selector: 'app-trip-page',
-  imports: [CargoHold, HiddenTrades, TripForm, TripTable],
+  imports: [CargoHold, HiddenTrades, TripActions, TripForm, TripTable],
   template: `
     <h1>What should I haul?</h1>
     <app-trip-form (plan)="load()" />
@@ -109,6 +110,14 @@ const MINUTE_MS = 60_000;
             [source]="shown.prices.source"
             [destination]="shown.prices.destination"
             [settings]="shown.settings"
+            [hiddenColumns]="hiddenColumns()"
+          />
+          <app-trip-actions
+            [lines]="shown.trip.load"
+            [link]="shown.link"
+            [source]="shown.prices.source"
+            [destination]="shown.prices.destination"
+            [settings]="shown.settings"
           />
         } @else {
           <p class="empty"><strong>No realistic trades fit these settings.</strong> {{ shown.advice }}</p>
@@ -128,6 +137,7 @@ const MINUTE_MS = 60_000;
                 [source]="shown.prices.source"
                 [destination]="shown.prices.destination"
                 [settings]="shown.settings"
+                [hiddenColumns]="hiddenColumns()"
               />
             }
           </details>
@@ -147,7 +157,9 @@ export class TripPage {
   readonly #prices = inject(PriceService);
   readonly #clock = inject(Clock);
   readonly #service = inject(SettingsService);
-  readonly #settings = this.#service.settings;
+  protected readonly hiddenColumns = computed(() => this.#service.settings().hiddenColumns);
+  /** What makes the plan. Stays the same object when only the columns change, so nothing is planned again. */
+  readonly #settings = computed(() => this.#service.settings(), { equal: isSamePlan });
   readonly #location = inject(Location);
   readonly #title = inject(Title);
   readonly #link = inject(ActivatedRoute).snapshot;
@@ -192,10 +204,14 @@ export class TripPage {
     };
     const trip = planTrip(statics.items, source, destination, settings);
     const isEmpty = trip.load.length === 0;
+    const { path, query } = tripLink({ ...settings, route: all.route });
     return {
       prices,
       settings,
       trip,
+      path,
+      query,
+      link: `${location.origin}${path}?${query}`,
       title: `${HUBS[source.hub].name} to ${HUBS[destination.hub].name}`,
       route: routeText(statics.routes[`${source.hub}-${destination.hub}`][all.route]),
       colours: new Map(
@@ -241,8 +257,7 @@ export class TripPage {
       const shown = this.result();
       if (!shown) return;
       const { from, to } = shown.settings;
-      const { path, query } = tripLink({ ...shown.settings, route: this.#settings().route });
-      this.#location.replaceState(path, query);
+      this.#location.replaceState(shown.path, shown.query);
       this.#title.setTitle(tripTitle(from, to));
     });
   }
@@ -288,4 +303,9 @@ export class TripPage {
   protected reload(): void {
     location.reload();
   }
+}
+
+/** Columns change only what is shown. */
+function isSamePlan(a: Settings, b: Settings): boolean {
+  return (Object.keys(a) as (keyof Settings)[]).every((key) => key === 'hiddenColumns' || a[key] === b[key]);
 }

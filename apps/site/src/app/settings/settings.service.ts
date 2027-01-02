@@ -2,6 +2,8 @@ import { inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { HUB_IDS } from '@evehauler/trading';
 import type { HubId, Skills, Standings, TripSettings } from '@evehauler/trading';
+import { canHide, COLUMNS } from '../trip/trip-columns';
+import type { ColumnId } from '../trip/trip-columns';
 import { formatPlain, parseNumber } from './amount';
 
 /** What a visitor has chosen. Standings are kept for every hub, because each belongs to someone else. */
@@ -9,6 +11,8 @@ export type Settings = Omit<TripSettings, 'standings'> & {
   standings: Record<HubId, Standings>;
   /** Changes only the description of the route, never the plan. */
   route: 'highSec' | 'shortest';
+  /** Columns the visitor doesn't want in either table. Never in a link. */
+  hiddenColumns: ColumnId[];
 };
 
 /** What a link to a trip can hold. Skills and standings are personal, so they are never in one. */
@@ -41,6 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
   route: 'highSec',
   skills: { accounting: 0, brokerRelations: 0, advancedBrokerRelations: 0 },
   standings: noStandings(),
+  hiddenColumns: [],
 };
 
 @Injectable({ providedIn: 'root' })
@@ -71,6 +76,13 @@ export class SettingsService {
       ...others,
       standings: { ...standings, [hub]: { ...standings[hub], ...change } },
     }));
+  }
+
+  showColumn(column: ColumnId, isShown: boolean): void {
+    this.#apply(({ hiddenColumns, ...others }) => {
+      const hidden = hiddenColumns.filter((id) => id !== column);
+      return { ...others, hiddenColumns: isShown ? hidden : [...hidden, column] };
+    });
   }
 
   /** Makes the same change on screen and to what is saved, which can differ because of a link or another tab. */
@@ -146,6 +158,8 @@ function checked(saved: unknown): Settings {
       corporation: number(atHub, 'corporation', isStanding, 0),
     };
   }
+  const savedColumns: unknown = values['hiddenColumns'];
+  const hidden: unknown[] = Array.isArray(savedColumns) ? savedColumns : [];
   return {
     ...(from === to ? { from: defaults.from, to: defaults.to } : { from, to }),
     cargoM3: number(values, 'cargoM3', isAboveZero, defaults.cargoM3),
@@ -161,6 +175,7 @@ function checked(saved: unknown): Settings {
       advancedBrokerRelations: skill('advancedBrokerRelations'),
     },
     standings,
+    hiddenColumns: COLUMNS.map(({ id }) => id).filter((id) => canHide(id) && hidden.includes(id)),
   };
 }
 

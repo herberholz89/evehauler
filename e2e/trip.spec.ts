@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test as base } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -223,6 +224,78 @@ test('shows the trades left out, and why', async ({ page }) => {
 
   await page.getByRole('button', { name: /^Show all/ }).click();
   await expect(others.locator('.item-name').nth(20)).toBeFocused();
+});
+
+test.describe('taking the plan away', () => {
+  const status = (page: Page) => page.locator('app-trip-actions [aria-live]');
+
+  test('downloads a CSV that a spreadsheet can open', async ({ page }) => {
+    await plan(page);
+    const waiting = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download CSV' }).click();
+    const download = await waiting;
+    expect(download.suggestedFilename()).toBe('jita-to-dodixie-2026-12-29T06-09.csv');
+    const lines = (await readFile(await download.path(), 'utf8')).split('\r\n');
+    expect(lines[0]).toBe('\uFEFFItem,Quantity,Buy at,Sell at,m³,Stock there,Competition,Profit,Cost');
+    expect(lines[1]).toMatch(/^Legion Propulsion - Wake Limiter,\d+,/);
+    expect(lines).toHaveLength(12);
+    // Worked out by hand in fixtures/README.md.
+    expect(lines.find((line) => line.startsWith('Cryostatic Estimator,17,'))).toMatch(/,Low,12257677\.5,59230000$/);
+  });
+
+  test('copies the shopping list and the link', async ({ page }) => {
+    // The page's own clipboard is replaced, so that nothing reaches the one on this computer.
+    await page.addInitScript(() => {
+      const copied: string[] = [];
+      const writeText = (text: string) => Promise.resolve(void copied.push(text));
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText } });
+      Object.assign(window, { copied });
+    });
+    await plan(page);
+    const button = page.getByRole('button', { name: 'Copy shopping list' });
+    await tabTo(page, button);
+    await page.keyboard.press('Enter');
+    await expect(status(page)).toHaveText('Shopping list copied');
+    await expect(button).toBeFocused();
+    await page.getByRole('button', { name: 'Copy link' }).click();
+    await expect(status(page)).toHaveText('Link copied');
+    const [list = '', link] = await page.evaluate(() => (window as unknown as { copied: string[] }).copied);
+    expect(list.split('\n')).toHaveLength(10);
+    expect(list).toContain('Cryostatic Estimator\t17');
+    expect(link).toBe(page.url());
+    await expectAccessible(page);
+  });
+
+  test('shows the text, selected, when the clipboard refuses', async ({ page }) => {
+    await page.addInitScript(() => {
+      const writeText = () => Promise.reject(new DOMException('no', 'NotAllowedError'));
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText } });
+    });
+    await plan(page);
+    await page.getByRole('button', { name: 'Copy link' }).click();
+    const box = page.getByLabel('Copy this text');
+    await expect(box).toBeFocused();
+    await expect(box).toHaveValue(page.url());
+    expect(await page.evaluate(() => getSelection()?.toString())).toBe(page.url());
+    await expectAccessible(page);
+    await expectNoSidewaysScroll(page);
+  });
+
+  test('hides a column in both tables, and remembers it', async ({ page }) => {
+    await plan(page);
+    await page.locator('summary', { hasText: 'Other trades' }).click();
+    const cells = page.locator('[data-label="Stock there"]');
+    await expect(cells).toHaveCount(30);
+    await page.locator('summary', { hasText: 'Columns' }).click();
+    await page.getByLabel('Stock there').uncheck();
+    await expect(cells).toHaveCount(0);
+    await expectAccessible(page);
+    await expectNoSidewaysScroll(page);
+
+    await page.reload();
+    await expect(itemNames(page).first()).toBeVisible();
+    await expect(cells).toHaveCount(0);
+  });
 });
 
 test('warns when prices are old', async ({ page }) => {
