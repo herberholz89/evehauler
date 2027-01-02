@@ -742,6 +742,74 @@ describe('cargo hold', () => {
   });
 });
 
+describe('closing warnings', () => {
+  const warnings = () => all('.warning > p').map(text);
+  async function close(place = 0) {
+    const button = all('.warning .close')[place] as HTMLElement;
+    button.focus();
+    button.click();
+    await settle();
+  }
+
+  test('closes one at a time, leaves the plan alone and moves the focus', async () => {
+    await plan();
+    await enter("How I'll sell", 'now');
+    const before = items();
+    expect(warnings()).toHaveLength(2);
+    await close();
+    expect(warnings()).toEqual([expect.stringContaining('One buy order')]);
+    expect(document.activeElement).toBe(page.querySelector('.results h2'));
+    await close();
+    expect(warnings()).toEqual([]);
+    expect(items()).toEqual(before);
+  });
+  test('stays closed while it says nothing new, and comes back for another item', async () => {
+    prices.add(5, 'Crowded', { nearStock: 1_200 });
+    prices.add(6, 'Packed', { nearStock: 3_000 });
+    await plan();
+    await close();
+    await enter('Cargo space', '50,000');
+    expect(items()).toContain('Packed');
+    expect(warnings()).toEqual([]);
+    // One of the two is left.
+    all('.leave-out button')
+      .find((button) => button.getAttribute('aria-label') === 'Leave out Packed')!
+      .click();
+    await settle();
+    expect(items()).toContain('Crowded');
+    expect(warnings()).toEqual([]);
+  });
+  test('an item that joins a closed warning brings it back', async () => {
+    prices.add(5, 'Crowded', { nearStock: 1_200 });
+    prices.add(6, 'Packed', { nearStock: 3_000 });
+    await plan();
+    const label = (name: string) =>
+      all('.load .leave-out button').find((button) => button.getAttribute('aria-label') === `Leave out ${name}`)!;
+    label('Packed').click();
+    await settle();
+    expect(warnings()).toEqual([expect.stringContaining('Crowded already')]);
+    await close();
+    expect(warnings()).toEqual([]);
+    await click('Put back');
+    expect(warnings()).toEqual([expect.stringContaining('2 items already')]);
+  });
+  test('belongs to the route, is never saved, and is back after a reload', async () => {
+    prices.add(5, 'Crowded', { nearStock: 1_200 });
+    await plan();
+    await close();
+    await enter('To', 'hek');
+    expect(warnings()).toHaveLength(1);
+    await enter('To', 'dodixie');
+    expect(warnings()).toEqual([]);
+    expect(JSON.stringify(localStorage)).not.toContain('stock-listed');
+    const fake = new FakePrices();
+    fake.add(5, 'Crowded', { nearStock: 1_200 });
+    await open(fake);
+    await plan();
+    expect(warnings()).toHaveLength(1);
+  });
+});
+
 describe('leaving items out', () => {
   const leftOut = () => all('.left-out li strong').map(text);
   const bar = () => text(page.querySelector('.left-out-message p'));
@@ -799,7 +867,8 @@ describe('leaving items out', () => {
   test('the message goes when it is closed or the plan changes, and the items stay out', async () => {
     await plan();
     await press('Leave out Widget');
-    await click('Close');
+    all('.left-out-message button').at(-1)!.click();
+    await settle();
     expect(bar()).toBe('');
     expect(leftOut()).toEqual(['Widget']);
     await press('Leave out Gadget');

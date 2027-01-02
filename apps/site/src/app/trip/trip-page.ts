@@ -29,7 +29,15 @@ import { HiddenTrades } from './hidden-trades';
 import { LeftOut } from './left-out';
 import { focusNear, LeftOutList } from './left-out-list';
 import { TripActions } from './trip-actions';
-import { changeText, emptyAdvice, leftOutText, routeText, warningItems, warningText } from './trip-advice';
+import {
+  changeText,
+  emptyAdvice,
+  leftOutText,
+  routeText,
+  warningItems,
+  warningText,
+  warningTopics,
+} from './trip-advice';
 import { TripForm } from './trip-form';
 import { ignoredText, readTripLink, tripLink, tripTitle } from './trip-link';
 import { TripTable } from './trip-table';
@@ -117,9 +125,18 @@ const MINUTE_MS = 60_000;
           </div>
         </dl>
 
-        @for (warning of shown.warnings; track $index) {
+        @for (warning of warnings(); track warning.kind) {
           <div class="notice warning">
-            <p>{{ warning.text }}</p>
+            <p [id]="'warning-' + warning.kind">{{ warning.text }}</p>
+            <button
+              type="button"
+              class="link-button close"
+              aria-label="Close warning"
+              [attr.aria-describedby]="'warning-' + warning.kind"
+              (click)="closeWarning(warning.topics)"
+            >
+              Close
+            </button>
             @if (warning.items.length === 1) {
               @for (item of warning.items; track item.typeId) {
                 <button type="button" [attr.aria-label]="'Leave out ' + item.name" (click)="leaveOut(item.typeId)">
@@ -319,11 +336,25 @@ export class TripPage {
       colours: new Map(
         holdLayout(trip.load, settings.cargoM3).boxes.map(({ line, colour }) => [line.item.typeId, colour]),
       ),
-      warnings: tripWarnings(trip).map((warning) => ({ text: warningText(warning), items: warningItems(warning) })),
+      warnings: tripWarnings(trip).map((warning) => ({
+        kind: warning.kind,
+        text: warningText(warning),
+        items: warningItems(warning),
+        // The same warning on another route is a new one.
+        topics: warningTopics(warning).map((topic) => `${source.hub}-${destination.hub}-${topic}`),
+      })),
       advice: isEmpty ? (leftOutAdvice(leftOut.length) ?? emptyAdvice(trip, source, destination, settings)) : '',
       others: trip.others.map(({ line }) => line),
       reasons: new Map(trip.others.map(({ line, reason }) => [line.item.typeId, leftOutText(reason, isEmpty)])),
     };
+  });
+
+  /** What the warnings the visitor closed were about. Never saved, so a risk isn't hidden for good. */
+  readonly #closed = signal<ReadonlySet<string>>(new Set());
+  /** A closed warning comes back when it is about something else, such as one more item. */
+  protected readonly warnings = computed(() => {
+    const closed = this.#closed();
+    return (this.result()?.warnings ?? []).filter(({ topics }) => !topics.every((topic) => closed.has(topic)));
   });
 
   protected readonly staleness = computed(() => {
@@ -436,6 +467,11 @@ export class TripPage {
       undo: change === 'Left out' ? typeIds[0] : undefined,
       result: after,
     });
+    this.#keepFocus();
+  }
+
+  protected closeWarning(topics: string[]): void {
+    this.#closed.update((closed) => new Set([...closed, ...topics]));
     this.#keepFocus();
   }
 

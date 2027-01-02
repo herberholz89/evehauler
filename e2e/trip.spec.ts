@@ -306,6 +306,9 @@ test('warnings have no accessibility problems', async ({ page }) => {
   await expect(page.locator('.warning')).toHaveText([/of what you'll spend/, /of the profit/]);
   await expectAccessible(page);
   await expectNoSidewaysScroll(page);
+  await page.getByRole('button', { name: 'Close warning' }).first().click();
+  await expect(page.locator('.warning')).toHaveText([/of the profit/]);
+  await expect(page.locator('.results h2')).toBeFocused();
 });
 
 test('other trades fit a narrow screen, and one zoomed to 200%', async ({ page }) => {

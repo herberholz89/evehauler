@@ -61,11 +61,11 @@ test.each<[TripWarning, string]>([
     "Raven is 62% of what you'll spend. If its price drops, much of your money is at risk.",
   ],
   [
-    { kind: 'few-buyers', orders: 1, share: 0.5704 },
+    { kind: 'few-buyers', orders: 1, typeIds: [1], share: 0.5704 },
     "One buy order brings 57% of the profit. If it's filled before you arrive, you'll earn much less.",
   ],
   [
-    { kind: 'few-buyers', orders: 2, share: 0.7 },
+    { kind: 'few-buyers', orders: 2, typeIds: [1, 2], share: 0.7 },
     "Two buy orders bring 70% of the profit. If they're filled before you arrive, you'll earn much less.",
   ],
   [

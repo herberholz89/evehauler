@@ -341,7 +341,25 @@ legend {
 }
 
 .notice.warning {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 1rem;
+  align-items: start;
   overflow-wrap: anywhere;
+}
+
+/* Everything after the text and its Close button */
+.warning > :not(p, .close) {
+  grid-column: 1 / -1;
+}
+
+.warning > button {
+  justify-self: start;
+}
+
+/* Its text lines up with the first line of the warning. */
+.warning > .close {
+  margin-block: -0.6rem;
 }
 
 /* A quiet button inside a row */
@@ -365,7 +383,7 @@ legend {
 }
 
 .warning details,
-.warning > p:last-child {
+.warning > p {
   margin: 0;
 }
 

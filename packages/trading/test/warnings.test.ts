@@ -47,13 +47,13 @@ test('warns when one buy order brings over 40% of the profit', () => {
   expect(warnings([{ typeId: 1, to: { buy } }], { sell: 'now' })).toEqual([
     { kind: 'one-item', typeId: 1, name: 'Item 1', share: 1 },
     // 1,012.50 of 1,775.
-    { kind: 'few-buyers', orders: 1, share: expect.closeTo(0.57, 3) },
+    { kind: 'few-buyers', orders: 1, typeIds: [1], share: expect.closeTo(0.57, 3) },
   ]);
 });
 
 test('warns when two buy orders bring over 40% of the profit', () => {
   expect(warnings(earning(300, 400, 300), { sell: 'now' })).toEqual([
-    { kind: 'few-buyers', orders: 2, share: expect.closeTo(0.7) },
+    { kind: 'few-buyers', orders: 2, typeIds: [2, 1], share: expect.closeTo(0.7) },
   ]);
 });
 
