@@ -334,6 +334,13 @@ describe('opening an item', () => {
     const { Sale, Purchase, 'Sales tax': tax, 'Broker fee': fee, Profit } = amounts();
     expect([Sale, Purchase, tax, fee, Profit]).toEqual([12_000, -6_000, -900, -360, 4_740]);
     expect(Sale! + Purchase! + tax! + fee!).toBeCloseTo(Profit!);
+    expect(all('.panel .breakdown .note').map(text)).toEqual([
+      '60 at 200.00',
+      '60 at 100.00 on average',
+      '7.5% of the sale',
+      '3% of the sale',
+      '79% return on cost',
+    ]);
   });
   test('selling right away shows the buy orders used, and nothing about waiting', async () => {
     await click('Widget');
@@ -613,6 +620,7 @@ test('names are shown as written, never as markup', async () => {
   fake.add(102, name, { updated24h: 10 });
   fake.add(103, name, { daysSold14: 1 });
   await open(fake);
+  await enter('Cargo space', '2,000'); // small enough for the box to show its name
   await plan();
   await toggle('Other trades');
   await toggle('2 rarely sells');
@@ -620,6 +628,7 @@ test('names are shown as written, never as markup', async () => {
   expect(otherItems()).toEqual([name]);
   expect(text(page.querySelector('.hidden-trades'))).toContain(name);
   expect(text(page.querySelector('.warning'))).toContain(name);
+  expect(all('.hold .box-name').map(text)).toContain(name);
   expect(all('img')).toEqual([]);
 });
 

@@ -88,6 +88,12 @@ describe('routes', () => {
     expect(distance(jita, jita)).toBe(0);
     expect(distance(jita, 2)).toBe(Infinity);
   });
+  test('a hub that cannot be reached is refused, so that no file is published without its routes', () => {
+    const stargates = hubRing.filter(
+      (gate) => gate.solarSystemID !== dodixie && gate.destination.solarSystemID !== dodixie,
+    );
+    expect(() => build({ stargates })).toThrow('There is no route for jita-dodixie');
+  });
   test('the result is a valid published file', () => {
     const { file } = build({ types: [type(1)] });
     expect(parseStaticFile(JSON.parse(JSON.stringify(file)))).toEqual(file);

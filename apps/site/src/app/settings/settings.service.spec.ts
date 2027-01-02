@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { HUB_IDS } from '@evehauler/trading';
 import { DEFAULT_SETTINGS, SettingsService, STORAGE_KEY } from './settings.service';
 import type { Settings } from './settings.service';
 
@@ -19,6 +20,13 @@ test('the first visit starts with the defaults from the design', () => {
     updates: 'rarely',
     route: 'highSec',
   });
+});
+test('every skill starts untrained and every standing at 0, so that fees are never set too low', () => {
+  // The first is used when what was saved can't be read.
+  for (const { skills, standings } of [DEFAULT_SETTINGS, open().settings()]) {
+    expect(skills).toEqual({ accounting: 0, brokerRelations: 0, advancedBrokerRelations: 0 });
+    for (const hub of HUB_IDS) expect(standings[hub]).toEqual({ faction: 0, corporation: 0 });
+  }
 });
 test('settings and skills survive a reload', () => {
   const service = open();

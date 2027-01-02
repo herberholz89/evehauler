@@ -130,6 +130,64 @@ test('everything works with only the keyboard', async ({ page }) => {
   await expect(profitOf(page)).not.toHaveText('104M ISK');
 });
 
+test('selling right away works from start to finish with only the keyboard', async ({ page }) => {
+  await page.goto('/');
+  await tabTo(page, page.getByLabel('From'));
+  await page.keyboard.type('Amarr');
+  await tabTo(page, page.getByLabel('To', { exact: true }));
+  await page.keyboard.type('Hek');
+  await tabTo(page, page.locator('summary', { hasText: 'Selling and route options' }));
+  await page.keyboard.press('Enter');
+  const sell = page.getByLabel("How I'll sell");
+  await tabTo(page, sell);
+  await page.keyboard.type('Sell');
+  await expect(sell).toHaveValue('now');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByRole('button', { name: 'Plan trip' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Sold to buy orders')).toBeVisible();
+
+  const box = page.getByRole('group', { name: 'Cargo hold' }).getByRole('button').first();
+  await tabTo(page, box);
+  const name = (await box.getAttribute('title'))?.replace(/, [\d.,]+ m³$/, '') ?? '';
+  await page.keyboard.press('Enter');
+  const item = page.getByRole('table', { name: 'The load' }).getByRole('button', { name, exact: true });
+  await expect(item).toBeFocused();
+  await expect(item).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.panel')).toContainText('Buy orders used in Hek');
+
+  await tabTo(page, page.getByRole('button', { name: 'Download CSV' }));
+  const waiting = page.waitForEvent('download');
+  await page.keyboard.press('Enter');
+  expect((await waiting).suggestedFilename()).toMatch(/^amarr-to-hek-/);
+  await tabTo(page, page.locator('summary', { hasText: 'Columns' }));
+  await page.keyboard.press('Enter');
+  await tabTo(page, page.getByLabel('Stock there'));
+  await page.keyboard.press('Space');
+  await expect(page.locator('[data-label="Stock there"]')).toHaveCount(0);
+});
+
+test('other and hidden trades open with only the keyboard', async ({ page }) => {
+  await plan(page);
+  await tabTo(page, page.locator('summary', { hasText: 'Other trades' }));
+  await page.keyboard.press('Enter');
+  const others = page.getByRole('table', { name: 'Other trades' });
+  const item = others.locator('.item-name').first();
+  await tabTo(page, item);
+  await page.keyboard.press('Enter');
+  await expect(item).toHaveAttribute('aria-expanded', 'true');
+  await expect(others.locator('.panel')).toBeVisible();
+  await tabTo(page, page.getByRole('button', { name: /^Show all/ }));
+  await page.keyboard.press('Enter');
+  await expect(others.locator('.item-name').nth(20)).toBeFocused();
+
+  const hidden = page.locator('.hidden-trades');
+  await tabTo(page, hidden.locator('summary', { hasText: 'rarely sells' }));
+  await page.keyboard.press('Enter');
+  await expect(hidden.locator('.hidden-items li').first()).toBeVisible();
+});
+
 test('a bad value is explained, and keeps the trip from being planned', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Budget, ISK').fill('lots');
@@ -224,6 +282,30 @@ test('shows the trades left out, and why', async ({ page }) => {
 
   await page.getByRole('button', { name: /^Show all/ }).click();
   await expect(others.locator('.item-name').nth(20)).toBeFocused();
+});
+
+test('every list open at once has no accessibility problems', async ({ page }) => {
+  await plan(page);
+  const lists = page.locator('summary');
+  const count = await lists.count();
+  expect(count).toBeGreaterThan(5); // the options, columns, other trades and at least three reasons
+  for (let i = 0; i < count; i++) await lists.nth(i).click();
+  await expect(page.locator('details:not([open])')).toHaveCount(0);
+  await expect(page.locator('.hidden-items')).toHaveCount(count - 3);
+  for (const name of ['The load', 'Other trades']) {
+    const table = page.getByRole('table', { name });
+    await table.locator('.item-name').first().click();
+    await expect(table.locator('.panel')).not.toContainText('Loading');
+  }
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+});
+
+test('warnings have no accessibility problems', async ({ page }) => {
+  await page.goto('/haul/amarr/hek?sell=now&items=1');
+  await expect(page.locator('.warning')).toHaveText([/of what you'll spend/, /of the profit/]);
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
 });
 
 test('other trades fit a narrow screen, and one zoomed to 200%', async ({ page }) => {

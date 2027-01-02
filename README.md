@@ -3,7 +3,7 @@
 A free website that helps EVE Online players decide what to haul between trade hubs. Unofficial and not affiliated with the makers of EVE Online.
 
 - [Design](docs/specs/2026-12-23-eve-hauler-design.md)
-- [Plan](docs/plans/2026-12-24-eve-hauler-plan.md)
+- [Plan](docs/plans/2026-12-24-eve-hauler-plan.md), and [Phase 2](docs/plans/2027-01-01-phase-2-plan.md) in full
 - [Runbook](docs/runbook.md): setting up, deploying and fixing the live site
 
 ## Working on it
