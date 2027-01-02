@@ -1,29 +1,21 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { HUBS, planTrip } from '@evehauler/trading';
-import type { HiddenReason, LeftOutReason, TripSettings } from '@evehauler/trading';
+import { HUBS, planTrip, tripWarnings } from '@evehauler/trading';
+import type { TripSettings } from '@evehauler/trading';
 import { PriceError, PriceService } from '../prices/price.service';
 import type { PriceProblem, RoutePrices } from '../prices/price.service';
 import { formatIsk, formatNumber } from '../settings/amount';
 import { SettingsService } from '../settings/settings.service';
 import { Clock } from '../shell/clock';
-import { routeText } from './trip-advice';
+import { HiddenTrades } from './hidden-trades';
+import { emptyAdvice, leftOutText, routeText, warningText } from './trip-advice';
 import { TripForm } from './trip-form';
 import { TripTable } from './trip-table';
 
 const MINUTE_MS = 60_000;
-const REASONS: [HiddenReason, string][] = [
-  ['rarely-sells', 'rarely sells'],
-  ['stock-ahead', 'too much stock is already on sale'],
-  ['high-price-only', "only profitable at today's unusually high price"],
-  ['unclear-price', 'no reliable sale price'],
-  ['too-slow', 'would take more than 5 days to sell'],
-  ['low-return', 'profit is below your minimum'],
-  ['minimum-too-high', 'buyers want more units than you can bring'],
-];
 
 @Component({
   selector: 'app-trip-page',
-  imports: [TripForm, TripTable],
+  imports: [HiddenTrades, TripForm, TripTable],
   template: `
     <h1>What should I haul?</h1>
     <app-trip-form (plan)="load()" />
@@ -58,8 +50,8 @@ const REASONS: [HiddenReason, string][] = [
           </p>
         }
 
-        @if (shown.trip.load.length > 0) {
-          <dl class="totals">
+        <dl class="totals">
+          @if (shown.trip.load.length > 0) {
             <div>
               <dt>Expected profit</dt>
               <dd class="profit">{{ isk(shown.trip.profit) }}</dd>
@@ -76,38 +68,54 @@ const REASONS: [HiddenReason, string][] = [
               <dt>Route</dt>
               <dd>{{ shown.route }}</dd>
             </div>
-            <div>
-              <dt>Selling</dt>
-              <dd>{{ shown.settings.sell === 'now' ? 'Sold to buy orders' : 'Listed for sale' }}</dd>
-            </div>
-          </dl>
+          }
+          <div>
+            <dt>Selling</dt>
+            <dd>{{ shown.settings.sell === 'now' ? 'Sold to buy orders' : 'Listed for sale' }}</dd>
+          </div>
+        </dl>
+
+        @for (warning of shown.warnings; track $index) {
+          <p class="notice warning">{{ warning }}</p>
+        }
+
+        @if (shown.trip.load.length > 0) {
           <app-trip-table
-            [trip]="shown.trip"
+            name="The load"
+            [lines]="shown.trip.load"
+            [reasons]="noReasons"
             [source]="shown.prices.source"
             [destination]="shown.prices.destination"
             [settings]="shown.settings"
           />
         } @else {
-          <p class="empty">
-            <strong>No realistic trades fit these settings.</strong> A larger budget, more cargo space or a smaller
-            return may bring some back.
-          </p>
+          <p class="empty"><strong>No realistic trades fit these settings.</strong> {{ shown.advice }}</p>
         }
 
-        @if (shown.others) {
-          <p class="others">{{ shown.others }}</p>
+        @if (shown.others.length > 0) {
+          <details class="others" [open]="othersOpen()" (toggle)="toggleOthers($event)">
+            <summary>
+              <h3>Other trades ({{ number(shown.others.length) }})</h3>
+            </summary>
+            @if (othersOpen()) {
+              <app-trip-table
+                name="Other trades"
+                [lines]="shown.others"
+                [reasons]="shown.reasons"
+                [source]="shown.prices.source"
+                [destination]="shown.prices.destination"
+                [settings]="shown.settings"
+              />
+            }
+          </details>
         }
 
-        @if (shown.hiddenTotal > 0) {
-          <div class="hidden-trades">
-            <h3>{{ number(shown.hiddenTotal) }} hidden</h3>
-            <ul>
-              @for (reason of shown.hidden; track reason.text) {
-                <li>{{ number(reason.count) }} {{ reason.text }}</li>
-              }
-            </ul>
-          </div>
-        }
+        <app-hidden-trades
+          [trip]="shown.trip"
+          [source]="shown.prices.source"
+          [destination]="shown.prices.destination"
+          [settings]="shown.settings"
+        />
       </section>
     }
   `,
@@ -123,6 +131,9 @@ export class TripPage {
   protected readonly problem = signal<PriceProblem | null>(null);
   #latestLoad = 0;
 
+  /** Kept here, so that it lasts through a plan with no other trades. */
+  protected readonly othersOpen = signal(false);
+  protected readonly noReasons = new Map<number, string>();
   protected readonly number = formatNumber;
   protected readonly isk = formatIsk;
 
@@ -140,16 +151,16 @@ export class TripPage {
       standings: all.standings[destination.hub],
     };
     const trip = planTrip(statics.items, source, destination, settings);
-    const hidden = REASONS.map(([reason, text]) => ({ text, count: trip.hidden[reason].length }));
     return {
       prices,
       settings,
       trip,
       title: `${HUBS[source.hub].name} to ${HUBS[destination.hub].name}`,
       route: routeText(statics.routes[`${source.hub}-${destination.hub}`][all.route]),
-      others: othersText(trip.others),
-      hidden: hidden.filter(({ count }) => count > 0),
-      hiddenTotal: hidden.reduce((total, { count }) => total + count, 0),
+      warnings: tripWarnings(trip).map(warningText),
+      advice: trip.load.length === 0 ? emptyAdvice(trip, settings) : '',
+      others: trip.others.map(({ line }) => line),
+      reasons: new Map(trip.others.map(({ line, reason }) => [line.item.typeId, leftOutText(reason)])),
     };
   });
 
@@ -202,17 +213,11 @@ export class TripPage {
     }
   }
 
+  protected toggleOthers(event: Event): void {
+    this.othersOpen.set((event.target as HTMLDetailsElement).open);
+  }
+
   protected reload(): void {
     location.reload();
   }
-}
-
-function othersText(others: { reason: LeftOutReason }[]): string {
-  const contested = others.filter(({ reason }) => reason === 'contested').length;
-  const didNotFit = others.length - contested;
-  const parts = [
-    didNotFit > 0 ? `${formatNumber(didNotFit)} didn't fit this trip` : '',
-    contested > 0 ? `${formatNumber(contested)} had too much competition for orders you can't update often` : '',
-  ].filter(Boolean);
-  return parts.length > 0 ? `Other realistic trades: ${parts.join(', and ')}.` : '';
 }

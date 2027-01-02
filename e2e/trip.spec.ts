@@ -181,6 +181,30 @@ test('sells right away, by the shortest route', async ({ page }) => {
   await expectNoSidewaysScroll(page);
 });
 
+test('shows the trades left out, and why', async ({ page }) => {
+  await plan(page);
+  await page.locator('summary', { hasText: 'Other trades' }).click();
+  const others = page.getByRole('table', { name: 'Other trades' });
+  await expect(others.locator('.item-name')).toHaveCount(20);
+  await expect(others.locator('.reason').first()).toBeVisible();
+  await others.locator('.item-name').first().click();
+  await expect(others.locator('.panel')).not.toContainText('Loading');
+
+  const hidden = page.locator('.hidden-trades');
+  await hidden.locator('summary', { hasText: 'rarely sells' }).click();
+  await expect(hidden.locator('.hidden-items li').first()).toContainText(/sold on \d+ of the last 14 days/);
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+
+  await page.getByLabel('Budget, ISK').fill('200M');
+  await expect(profitOf(page)).not.toHaveText('104M ISK');
+  await expect(others).toBeVisible();
+  await expect(hidden.locator('.hidden-items')).toBeVisible();
+
+  await page.getByRole('button', { name: /^Show all/ }).click();
+  await expect(others.locator('.item-name').nth(20)).toBeFocused();
+});
+
 test('warns when prices are old', async ({ page }) => {
   await page.clock.setFixedTime('2026-12-29T06:35:00Z');
   await plan(page);
@@ -193,6 +217,7 @@ test('explains when nothing fits', async ({ page }) => {
   await page.getByLabel('Budget, ISK').fill('1');
   await page.getByRole('button', { name: 'Plan trip' }).click();
   await expect(page.getByText('No realistic trades fit these settings.', { exact: true })).toBeVisible();
+  await expect(page.getByText(/trades cost more than your budget\. The cheapest needs/)).toBeVisible();
   await expectAccessible(page);
 });
 

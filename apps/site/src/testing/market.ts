@@ -54,6 +54,15 @@ export class FakePrices {
     for (const hub of HUB_IDS) this.publish(hub, dataTimes[hub] ?? fallback);
   }
 
+  /** Adds an item that Jita sells at 150. Everywhere else it goes for 200, apart from any changes. */
+  add(typeId: number, name: string, there: Partial<ItemPrices> = {}): void {
+    (this.files.get('static.json') as StaticFile).items.push({ typeId, name, volume: 1, buildable: false });
+    for (const [hub, { file }] of Object.entries(this.index.hubs)) {
+      const { items } = this.files.get(file) as HubFile;
+      items[typeId] = hub === 'jita' ? { ...base, sell: [[150, 500]] } : { ...base, sell: [[200, 50]], ...there };
+    }
+  }
+
   publish(hub: HubId, dataTime: string): void {
     const cheap = hub === 'jita';
     const sell = (low: number, high: number): Partial<ItemPrices> => ({ sell: [cheap ? [low, 500] : [high, 50]] });

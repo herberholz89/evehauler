@@ -86,14 +86,14 @@ export function evaluate(
 ): Verdict {
   const cheapest = source.sell[0]?.[0];
   if (cheapest === undefined) return { kind: 'no-profit' };
-  if (settings.sell === 'now') return evaluateNow(item, source.sell, cheapest, destination, settings);
+  if (settings.sell === 'now') return evaluateNow(item, source, cheapest, destination, settings);
   if (!destination || destination.daysSold14 < 8) return hidden('rarely-sells');
 
   const { soldPerDay, usualPrice } = destination;
   if (destination.nearStock > LONGEST_DAYS_TO_SELL * soldPerDay) return hidden('stock-ahead');
 
   const currentPrice = destination.sell[0]?.[0] ?? usualPrice;
-  const sellPrice = Math.min(currentPrice, usualPrice);
+  const sellPrice = plannedPrice(destination);
   const kept = keptAfterFees(settings);
   if (sellPrice * kept <= cheapest) {
     return currentPrice * kept > cheapest ? hidden('high-price-only') : { kind: 'no-profit' };
@@ -122,13 +122,14 @@ export function evaluate(
 /** The same for selling to buy orders on arrival, where how well the item sells doesn't matter. */
 function evaluateNow(
   item: ItemInfo,
-  levels: SellLevel[],
+  source: ItemPrices,
   cheapest: number,
   destination: ItemPrices | undefined,
   settings: TripSettings,
 ): Verdict {
+  const levels = source.sell;
   const kept = keptAfterFees(settings);
-  const buyers = destination?.buy.filter(([price]) => price * kept > cheapest) ?? [];
+  const buyers = payingOrders(source, destination, settings);
   const highest = buyers[0]?.[0];
   if (!destination || highest === undefined) return { kind: 'no-profit' };
 
@@ -155,6 +156,22 @@ function evaluateNow(
     soldPerDay: destination.soldPerDay,
   };
   return withMinimumReturn(candidate, settings);
+}
+
+/** What goods are listed at: never more than usual, however high today's price is. */
+export function plannedPrice({ sell, usualPrice }: ItemPrices): number {
+  return Math.min(sell[0]?.[0] ?? usualPrice, usualPrice);
+}
+
+/** The buy orders that pay more than the cheapest unit costs, highest price first. */
+export function payingOrders(
+  source: ItemPrices,
+  destination: ItemPrices | undefined,
+  settings: TripSettings,
+): BuyOrder[] {
+  const cheapest = source.sell[0]?.[0] ?? Infinity;
+  const kept = keptAfterFees(settings);
+  return destination?.buy.filter(([price]) => price * kept > cheapest) ?? [];
 }
 
 /** How many of the units on hand the orders take before the next one would lose money. */

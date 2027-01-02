@@ -1,10 +1,160 @@
 /** What the results say in words. */
 
-import type { RouteInfo } from '@evehauler/trading';
+import { payingOrders, plannedPrice } from '@evehauler/trading';
+import type {
+  HiddenReason,
+  ItemPrices,
+  LeftOutReason,
+  Line,
+  RouteInfo,
+  Trip,
+  TripSettings,
+  TripWarning,
+} from '@evehauler/trading';
+import { formatExact, formatIsk, formatNumber } from '../settings/amount';
+
+const LEFT_OUT: Record<LeftOutReason, string> = {
+  contested: 'Too much competition if you rarely update orders',
+  'too-big': 'Bigger than your cargo space',
+  'too-expensive': 'One costs more than your budget',
+  'did-not-fit': 'Other items earn more',
+};
+const HIDDEN: Record<HiddenReason, string> = {
+  'rarely-sells': 'rarely sells',
+  'stock-ahead': 'too much stock is already on sale',
+  'high-price-only': "only profitable at today's unusually high price",
+  'unclear-price': 'no reliable sale price',
+  'too-slow': 'would take more than 5 days to sell',
+  'low-return': 'profit is below your minimum',
+  'minimum-too-high': 'buyers want more units than you can bring',
+};
 
 export function routeText({ jumps, lowestSecurity }: RouteInfo): string {
   const count = `${jumps} ${jumps === 1 ? 'jump' : 'jumps'}`;
   if (lowestSecurity >= 0.5) return `${count}, all high-sec`;
   const space = lowestSecurity > 0 ? 'low-sec' : 'null-sec';
   return `${count}, through ${space} (lowest ${lowestSecurity.toFixed(1)})`;
+}
+
+export function warningText(warning: TripWarning): string {
+  const share = percent(warning.share);
+  if (warning.kind === 'one-item') {
+    return `${warning.name} is ${share} of what you'll spend. If its price drops, much of your money is at risk.`;
+  }
+  return warning.orders === 1
+    ? `One buy order brings ${share} of the profit. If it's filled before you arrive, you'll earn much less.`
+    : `Two buy orders bring ${share} of the profit. If they're filled before you arrive, you'll earn much less.`;
+}
+
+export function leftOutText(reason: LeftOutReason): string {
+  return LEFT_OUT[reason];
+}
+
+/** Follows the number of items, as in "12 rarely sells". */
+export function hiddenText(reason: HiddenReason): string {
+  return HIDDEN[reason];
+}
+
+/** The numbers that hid one item. */
+export function hiddenDetail(
+  reason: HiddenReason,
+  source: ItemPrices,
+  destination: ItemPrices | undefined,
+  settings: TripSettings,
+): string {
+  // Only an item that never sells there has no prices.
+  if (!destination || reason === 'rarely-sells') return `sold on ${destination?.daysSold14 ?? 0} of the last 14 days`;
+  const { nearStock, soldPerDay, usualPrice, medianAverage } = destination;
+  switch (reason) {
+    case 'stock-ahead': {
+      if (soldPerDay === 0) return `${formatNumber(nearStock)} listed near the cheapest price, but 0 sold a day`;
+      const days = nearStock / soldPerDay;
+      return `${formatNumber(Number(days.toFixed(days < 10 ? 1 : 0)))} days of sales listed near the cheapest price`;
+    }
+    case 'high-price-only': {
+      const [now, usual] = twoPrices(destination.sell[0]?.[0] ?? usualPrice, usualPrice);
+      return `${now} now, usually ${usual}`;
+    }
+    case 'unclear-price': {
+      const [usual, average] = twoPrices(usualPrice, medianAverage);
+      return `usually ${usual} at most, but ${average} on average`;
+    }
+    case 'too-slow':
+      return `${soldPerDay > 0 && soldPerDay < 0.01 ? 'under 0.01' : formatNumber(soldPerDay)} sold a day`;
+    case 'low-return': {
+      const best = payingOrders(source, destination, settings)[0]?.[0];
+      const sale = settings.sell === 'now' && best !== undefined ? best : plannedPrice(destination);
+      const [buy, sell] = twoPrices(source.sell[0]?.[0] ?? 0, sale);
+      return `buy at ${buy}, sell at ${sell}`;
+    }
+    case 'minimum-too-high': {
+      const minimums = payingOrders(source, destination, settings).map(([, , minimum]) => minimum);
+      return `smallest order takes ${formatNumber(Math.min(...minimums))}`;
+    }
+  }
+}
+
+/** Names whichever of the visitor's own limits rules out the most trades. The first wins a tie. */
+export function emptyAdvice({ others, hidden }: Trip, { minReturn }: TripSettings): string {
+  const leftOut = (reason: LeftOutReason) => others.filter((other) => other.reason === reason).map(({ line }) => line);
+  const tooExpensive = leftOut('too-expensive');
+  const tooBig = leftOut('too-big');
+  const limits: { count: number; text(isOne: boolean, trades: string): string }[] = [
+    {
+      count: tooExpensive.length,
+      text: (isOne, trades) =>
+        `${trades} ${isOne ? 'costs' : 'cost'} more than your budget. ` +
+        `${isOne ? 'It' : 'The cheapest'} needs ${formatIsk(roundedUp(Math.min(...tooExpensive.map(unitCost))))}.`,
+    },
+    {
+      count: tooBig.length,
+      text: (isOne, trades) =>
+        `${trades} ${isOne ? 'is' : 'are'} too big for your cargo space. ` +
+        `${isOne ? 'It' : 'The smallest'} needs ${formatNumber(Math.min(...tooBig.map(({ item }) => item.volume)))} m³.`,
+    },
+    {
+      count: leftOut('contested').length,
+      text: (isOne, trades) =>
+        `${trades} ${isOne ? 'has' : 'have'} too much competition for orders you rarely update. ` +
+        `Choose Daily or Often to see ${isOne ? 'it' : 'them'}.`,
+    },
+    {
+      // A minimum of 0 can't be lowered.
+      count: minReturn > 0 ? hidden['low-return'].length : 0,
+      text: (isOne, trades) =>
+        `${trades} ${isOne ? 'earns' : 'earn'} less than your minimum profit of ${formatNumber(minReturn * 100)}%. ` +
+        `Lower it to see ${isOne ? 'this one' : 'them'}.`,
+    },
+    {
+      // With nothing loaded, a trade that didn't fit is one where the few units that fit don't pay.
+      count: hidden['minimum-too-high'].length + leftOut('did-not-fit').length,
+      text: (isOne, trades) =>
+        `${trades} ${isOne ? 'needs' : 'need'} more units than you can bring. More cargo space or budget may help.`,
+    },
+  ];
+  const most = Math.max(...limits.map(({ count }) => count));
+  const limit = limits.find(({ count }) => count === most);
+  if (!limit || most === 0) return 'Nothing on this route sells well enough right now. Try another pair of hubs.';
+  return limit.text(most === 1, `${formatNumber(most)} ${most === 1 ? 'trade' : 'trades'}`);
+}
+
+function unitCost({ levels }: Line): number {
+  return levels[0]?.[0] ?? Infinity;
+}
+
+/** To the three digits that are shown, so that a budget of the amount shown is enough. */
+function roundedUp(value: number): number {
+  if (value < 1_000) return value;
+  const step = 10 ** (Math.floor(Math.log10(value)) - 2);
+  return Math.ceil(value / step) * step;
+}
+
+/** In full if they would otherwise look the same. */
+function twoPrices(a: number, b: number): [string, string] {
+  const short: [string, string] = [formatIsk(a), formatIsk(b)];
+  return short[0] === short[1] ? [`${formatExact(a)} ISK`, `${formatExact(b)} ISK`] : short;
+}
+
+function percent(share: number): string {
+  return `${Math.round(share * 100)}%`;
 }

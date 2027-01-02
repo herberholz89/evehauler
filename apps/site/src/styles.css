@@ -50,6 +50,7 @@ app-trip-page,
 app-trip-form,
 app-trip-table,
 app-item-panel,
+app-hidden-trades,
 app-about-page,
 app-not-found-page {
   display: block;
@@ -323,10 +324,15 @@ legend {
   border-radius: var(--radius);
 }
 
-.notice.stale {
+.notice.stale,
+.notice.warning {
   margin: 0 0 1rem;
   background: var(--warning-back);
   border-color: var(--amber-dark);
+}
+
+.notice.warning {
+  overflow-wrap: anywhere;
 }
 
 .results {
@@ -396,7 +402,7 @@ dt {
   border: 0;
 }
 
-.load thead button {
+.load thead th {
   font-size: 0.9rem;
   font-weight: 600;
   white-space: nowrap;
@@ -524,17 +530,53 @@ dt {
   border-radius: var(--radius);
 }
 
-.others {
-  margin: 1rem 0 0;
-}
-
+.others,
 .hidden-trades {
   margin-top: 1.25rem;
 }
 
+.others summary h3 {
+  display: inline;
+}
+
+.others[open] summary {
+  margin-bottom: 0.5rem;
+}
+
+.load .reason {
+  min-width: 11rem;
+}
+
+.show-all {
+  margin-top: 0.75rem;
+  padding-inline: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--control);
+  border-radius: var(--radius);
+}
+
 .hidden-trades ul {
   margin: 0;
-  padding-left: 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.hidden-trades details {
+  margin: 0;
+}
+
+/* A detail too long to sit beside its name moves below it, rather than splitting. */
+.hidden-items li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.hidden-items + .hint {
+  margin-block: 0.5rem 1rem;
 }
 
 .prose {

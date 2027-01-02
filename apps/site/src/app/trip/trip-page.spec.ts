@@ -58,6 +58,13 @@ async function click(name: string) {
   await settle();
 }
 const plan = () => click('Plan trip');
+/** Opens or closes a list by the start of its heading. */
+async function toggle(name: string) {
+  const summary = all('summary').find((element) => text(element).startsWith(name));
+  if (!summary) throw new Error(`No list called ${name}`);
+  summary.click();
+  await settle();
+}
 const errorFor = (label: string) => {
   const id = field(label).getAttribute('aria-describedby')?.split(' ') ?? [];
   return id.map((one) => text(page.querySelector(`#${one}`))).join(' ');
@@ -367,6 +374,152 @@ test('with no realistic trades the page says so', async () => {
   await plan();
   expect(text(page.querySelector('.results'))).toContain('No realistic trades fit these settings');
   expect(all('.load')).toEqual([]);
+});
+
+describe('when nothing fits', () => {
+  test('the page says what to change, and still offers other and hidden trades', async () => {
+    await enter('Budget', '1');
+    await plan();
+    expect(text(page.querySelector('.empty'))).toBe(
+      'No realistic trades fit these settings. 3 trades cost more than your budget. The cheapest needs 100 ISK.',
+    );
+    await toggle('Other trades');
+    expect(otherItems()).toEqual(['Widget', 'Gadget', 'Sprocket']);
+    expect(otherCells('Why not loaded')).toEqual(Array(3).fill('One costs more than your budget'));
+    await toggle('1 rarely sells');
+    expect(text(page.querySelector('.hidden-trades'))).toContain('Dust collector');
+  });
+  test('the page still says how it is selling, as loaded', async () => {
+    await enter('Budget', '1');
+    await plan();
+    expect(all('.totals dt').map(text)).toEqual(['Selling']);
+    expect(total('Selling')).toBe('Listed for sale');
+    prices.missing.add(prices.index.hubs.dodixie!.buyFile!);
+    await enter("How I'll sell", 'now');
+    expect(total('Selling')).toBe('Listed for sale');
+    prices.missing.clear();
+    await click('Try again');
+    expect(total('Selling')).toBe('Sold to buy orders');
+  });
+});
+
+const otherItems = () => all('.others .item-name').map(text);
+const otherCells = (column: string) => all(`.others [data-label="${column}"]`).map(text);
+
+describe('other trades', () => {
+  /** Too many orders are updated for a visitor who rarely does. Later ones sell more, so they earn more. */
+  const contested = (count: number) => {
+    const fake = new FakePrices();
+    for (let i = 1; i <= count; i++) {
+      fake.add(100 + i, `Contested ${i}`, { updated24h: 10, soldPerDay: 100 + 3 * i });
+    }
+    return fake;
+  };
+
+  test('are closed at first, with their number, and show why each was left out', async () => {
+    await open(contested(3));
+    await plan();
+    expect(text(page.querySelector('.others'))).toBe('Other trades (3)');
+    await toggle('Other trades');
+    expect(otherItems()).toEqual(['Contested 3', 'Contested 2', 'Contested 1']);
+    expect(all('.others thead th').map(text).at(-1)).toBe('Why not loaded');
+    expect(otherCells('Why not loaded')).toEqual(Array(3).fill('Too much competition if you rarely update orders'));
+    expect(all('.load')[0]!.textContent).not.toContain('Why not loaded');
+    expect(all('.others button').some((button) => text(button).startsWith('Show all'))).toBe(false);
+    await toggle('Other trades');
+    expect(text(page.querySelector('.others'))).toBe('Other trades (3)');
+  });
+  test('are not mentioned when there are none', async () => {
+    await plan();
+    expect(page.querySelector('.others')).toBeNull();
+  });
+  test('show 20 until all are asked for, whatever the order', async () => {
+    await open(contested(180));
+    await plan();
+    await toggle('Other trades');
+    expect(otherItems()).toHaveLength(20);
+    expect(otherItems()[0]).toBe('Contested 180');
+    const byProfit = all('.others thead button').find((button) => text(button) === 'Profit')!;
+    byProfit.click();
+    await settle();
+    expect(otherItems()[0]).toBe('Contested 1');
+    await click('Show all 180');
+    expect(otherItems()).toHaveLength(180);
+    expect(otherItems().at(-1)).toBe('Contested 180');
+    expect(all('button').some((button) => text(button).startsWith('Show all'))).toBe(false);
+    // The button is gone, so the focus moves on to the first row it added.
+    expect(text(document.activeElement)).toBe('Contested 21');
+  });
+  test('a long load is never cut short', async () => {
+    const fake = new FakePrices();
+    for (let i = 1; i <= 27; i++) fake.add(100 + i, `Extra ${i}`);
+    await open(fake);
+    await enter('Shopping list length', '30');
+    await plan();
+    expect(items()).toHaveLength(30);
+  });
+  test('items open in both tables, and no ID is used twice', async () => {
+    await open(contested(2));
+    await plan();
+    await toggle('Other trades');
+    await click('Widget');
+    await click('Contested 1');
+    expect(all('.load .panel')).toHaveLength(2);
+    expect(text(page.querySelector('.others .panel'))).toContain('How the profit is worked out');
+    const ids = all('[id]').map(({ id }) => id);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+    for (const button of all('[aria-expanded="true"]')) {
+      expect(document.getElementById(button.getAttribute('aria-controls')!)).toBeTruthy();
+    }
+    for (const label of all('label') as HTMLLabelElement[]) expect(label.control).toBeTruthy();
+    await enter('Cargo space', '5,000');
+    expect(all('.load .panel')).toHaveLength(2);
+  });
+  test('stay open when a field changes', async () => {
+    await open(contested(2));
+    await plan();
+    await toggle('Other trades');
+    await toggle('1 rarely sells');
+    await enter('Budget', '1B');
+    expect(otherItems()).toEqual(['Contested 2', 'Contested 1']);
+    expect(text(page.querySelector('.hidden-trades'))).toContain('sold on 2 of the last 14 days');
+    // Even when a change leaves nothing to list for a while.
+    await enter('I can update orders', 'often');
+    expect(page.querySelector('.others')).toBeNull();
+    await enter('I can update orders', 'rarely');
+    expect(otherItems()).toEqual(['Contested 2', 'Contested 1']);
+  });
+});
+
+test('names are shown as written, never as markup', async () => {
+  const name = '<img src=x onerror=alert(1)>';
+  const fake = new FakePrices();
+  fake.add(101, name, { soldPerDay: 10_000 });
+  fake.add(102, name, { updated24h: 10 });
+  fake.add(103, name, { daysSold14: 1 });
+  await open(fake);
+  await plan();
+  await toggle('Other trades');
+  await toggle('2 rarely sells');
+  expect(items()).toContain(name);
+  expect(otherItems()).toEqual([name]);
+  expect(text(page.querySelector('.hidden-trades'))).toContain(name);
+  expect(text(page.querySelector('.warning'))).toContain(name);
+  expect(all('img')).toEqual([]);
+});
+
+test('warnings come between the totals and the load', async () => {
+  await plan();
+  // Sprocket costs the most, at 39%.
+  expect(all('.warning')).toEqual([]);
+  await enter("How I'll sell", 'now');
+  const parts = [...page.querySelectorAll('.totals, .warning, app-trip-table')];
+  expect(parts.map((part) => part.className || 'load')).toEqual(['totals', 'notice warning', 'notice warning', 'load']);
+  // 6,000 of 9,100 spent, and 1,440 of 3,017.50 earned.
+  expect(all('.warning').map(text)).toEqual([
+    "Widget is 66% of what you'll spend. If its price drops, much of your money is at risk.",
+    "One buy order brings 48% of the profit. If it's filled before you arrive, you'll earn much less.",
+  ]);
 });
 
 describe('age of the prices', () => {
