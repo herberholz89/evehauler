@@ -2,7 +2,7 @@ import { Location } from '@angular/common';
 import { TestBed } from '@angular/core/testing';
 import type { ComponentFixture } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import type { StaticFile } from '@evehauler/trading';
+import type { HubFile, HubId, StaticFile } from '@evehauler/trading';
 import { FakePrices } from '../../testing/market';
 import { App } from '../app';
 import { provideSiteRouter } from '../app.routes';
@@ -272,6 +272,20 @@ describe('choosing how to sell', () => {
     expect(page.querySelector('[role=alert]')).toBeNull();
     expect(total('Selling')).toBe('Sold to buy orders');
   });
+  test('changing back before the buy orders arrive keeps the trip as listed', async () => {
+    await plan();
+    const release = prices.holdNext(buyFile());
+    const isBusy = () => page.querySelector('.results')!.getAttribute('aria-busy');
+    await enter("How I'll sell", 'now');
+    expect(isBusy()).toBe('true');
+    await enter("How I'll sell", 'list');
+    expect([isBusy(), total('Selling')]).toEqual(['false', 'Listed for sale']);
+    release();
+    await settle();
+    expect([isBusy(), total('Selling')]).toEqual(['false', 'Listed for sale']);
+    expect(items()).toEqual(['Widget', 'Gadget', 'Sprocket']);
+    expect(TestBed.inject(Location).path()).toContain('sell=list');
+  });
   test('the choice survives a reload', async () => {
     await enter("How I'll sell", 'now');
     await enter('Route', 'shortest');
@@ -362,6 +376,79 @@ describe('opening an item', () => {
     expect(hubs[1]).toContain("couldn't be loaded");
     expect(hubs[0]).toContain('0.5 days');
     expect(amounts()).toHaveProperty('Profit');
+  });
+  describe('when newer prices replace the ones shown', () => {
+    const hubs = () => all('.panel .hubs li').map(text);
+    /** Publishes prices for a hub where Widget has this many days of stock. */
+    function publish(hub: HubId, days: number, dataTime = '2026-12-24T10:05:00.000Z') {
+      prices.publish(hub, dataTime);
+      (prices.files.get(prices.index.hubs[hub]!.file) as HubFile).items['1']!.fairStock = days * 100;
+    }
+
+    test.each(['jita', 'dodixie'] as const)(
+      'at %s, the other three hubs follow without a flash, and the focus stays',
+      async (changed) => {
+        await click('Widget');
+        const panel = page.querySelector('.panel');
+        for (const hub of [changed, 'amarr', 'rens'] as const) publish(hub, 4);
+        const release = prices.holdNext(prices.index.hubs.amarr!.file);
+        const button = all('button').find((element) => text(element) === 'Plan trip')!;
+        button.focus();
+        await plan();
+        expect([hubs()[1], hubs()[3], hubs()[4]]).toEqual(['Amarr 0.5 days', 'Rens 4.0 days', 'Hek 0.5 days']);
+        release();
+        await settle();
+        expect(hubs()[1]).toBe('Amarr 4.0 days');
+        expect(page.querySelector('.panel')).toBe(panel);
+        expect(document.activeElement).toBe(button);
+      },
+    );
+    test('a hub that could not be loaded is tried again', async () => {
+      prices.missing.add(prices.index.hubs.amarr!.file);
+      await click('Widget');
+      expect(hubs()[1]).toContain("couldn't be loaded");
+      prices.missing.clear();
+      publish('jita', 4);
+      await plan();
+      expect(hubs()[1]).toBe('Amarr 0.5 days');
+    });
+    test('a hub that cannot be loaded this time says so, rather than showing older prices', async () => {
+      await click('Widget');
+      publish('jita', 4);
+      publish('amarr', 4);
+      prices.missing.add(prices.index.hubs.amarr!.file);
+      await plan();
+      expect(hubs()[1]).toContain("couldn't be loaded");
+      expect(hubs()[3]).toBe('Rens 0.5 days');
+    });
+    test('a late answer with the older ones is ignored', async () => {
+      const release = prices.holdNext(prices.index.hubs.amarr!.file);
+      await click('Widget');
+      expect(hubs()[1]).toBe('Amarr Loading…');
+      publish('jita', 4);
+      publish('amarr', 4);
+      await plan();
+      expect(hubs()[1]).toBe('Amarr 4.0 days');
+      release();
+      await settle();
+      expect(hubs()[1]).toBe('Amarr 4.0 days');
+    });
+    test('changing a field asks for nothing', async () => {
+      await click('Widget');
+      prices.requests = [];
+      await enter('Cargo space', '120');
+      expect(prices.requests).toEqual([]);
+    });
+  });
+  test('open items close when the route changes', async () => {
+    await click('Widget');
+    await click('Gadget');
+    prices.requests = [];
+    await enter('To', 'hek');
+    expect(all('.load [aria-expanded="true"], .panel')).toEqual([]);
+    expect(prices.requests).toEqual(['index.json']); // the open item had downloaded Hek
+    await enter('To', 'dodixie');
+    expect(all('.load [aria-expanded="true"], .panel')).toEqual([]);
   });
   test('the button says whether the item is open', async () => {
     const button = () => all('.item-name').find((element) => text(element) === 'Widget')!;

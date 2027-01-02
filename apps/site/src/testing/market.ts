@@ -39,6 +39,7 @@ export class FakePrices {
   down = false;
   index: PriceIndex = { formatVersion: 1, hubs: {} };
   files = new Map<string, unknown>();
+  readonly #held = new Map<string, Promise<void>>();
 
   constructor(dataTimes: Partial<Record<HubId, string>> = {}, fallback = '2026-12-24T10:00:00.000Z') {
     const items: ItemInfo[] = [
@@ -88,11 +89,25 @@ export class FakePrices {
     this.index.hubs[hub] = { file: key, buyFile: buyKey, dataTime, publishedAt: dataTime };
   }
 
+  /** Makes the next answer for a file wait, as it was when asked for. Gives the function that lets it through. */
+  holdNext(key: string): () => void {
+    let release = () => {};
+    this.#held.set(key, new Promise((resolve) => (release = resolve)));
+    return release;
+  }
+
   readonly fetch = (key: string): Promise<Response> => {
     this.requests.push(key);
+    const answer = this.#answer(key);
+    const held = this.#held.get(key);
+    this.#held.delete(key);
+    return held ? held.then(() => answer) : answer;
+  };
+
+  #answer(key: string): Promise<Response> {
     if (this.down) return Promise.reject(new TypeError('Failed to fetch'));
     const body = key === 'index.json' ? this.index : this.files.get(key);
     if (!body || this.missing.has(key)) return Promise.resolve(new Response('Not found', { status: 404 }));
     return Promise.resolve(new Response(JSON.stringify(body)));
-  };
+  }
 }

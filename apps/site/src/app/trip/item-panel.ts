@@ -1,5 +1,4 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
-import type { OnInit } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { brokerFeeRate, HUB_IDS, HUBS, priceChangeFee } from '@evehauler/trading';
 import type { HubFile, HubId, Line, TripSettings } from '@evehauler/trading';
 import { PriceService } from '../prices/price.service';
@@ -70,7 +69,7 @@ import { formatDays, formatExact, formatIsk, formatNumber } from '../settings/am
     </div>
   `,
 })
-export class ItemPanel implements OnInit {
+export class ItemPanel {
   readonly line = input.required<Line>();
   readonly source = input.required<HubFile>();
   readonly destination = input.required<HubFile>();
@@ -79,6 +78,7 @@ export class ItemPanel implements OnInit {
   readonly #prices = inject(PriceService);
   /** The hubs that aren't part of the trip, once downloaded. */
   readonly #others = signal<Partial<Record<HubId, HubFile | 'failed'>>>({});
+  #latestLoad = 0;
 
   protected readonly sellsNow = computed(() => this.settings().sell === 'now');
   protected readonly number = formatNumber;
@@ -142,10 +142,21 @@ export class ItemPanel implements OnInit {
     ];
   });
 
-  ngOnInit(): void {
-    const onTrip: HubId[] = [this.source().hub, this.destination().hub];
+  constructor() {
+    // Runs again when the trip's prices are replaced, so that all five hubs are equally new.
+    effect(() => {
+      const onTrip = [this.source().hub, this.destination().hub];
+      untracked(() => this.#loadOthers(onTrip));
+    });
+  }
+
+  /** What is shown for each hub stays in place until its answer arrives. */
+  #loadOthers(onTrip: HubId[]): void {
+    const load = ++this.#latestLoad;
     for (const id of HUB_IDS.filter((hub) => !onTrip.includes(hub))) {
-      const keep = (file: HubFile | 'failed') => this.#others.update((others) => ({ ...others, [id]: file }));
+      const keep = (file: HubFile | 'failed') => {
+        if (load === this.#latestLoad) this.#others.update((others) => ({ ...others, [id]: file }));
+      };
       this.#prices.hub(id).then(keep, () => keep('failed'));
     }
   }
