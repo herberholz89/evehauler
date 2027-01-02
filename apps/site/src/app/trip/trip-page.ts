@@ -48,7 +48,7 @@ const MINUTE_MS = 60_000;
     }
     @if (showsLink() && result()) {
       <p class="hint link-note">
-        This plan uses current prices and your own skills, so it may differ from the one you were sent.
+        This plan uses current prices and your own skills, so it may have changed since the link was made.
       </p>
     }
 

@@ -18,7 +18,7 @@ const LEFT_OUT: Record<LeftOutReason, string> = {
   contested: 'Too much competition if you rarely update orders',
   'too-big': 'Bigger than your cargo space',
   'too-expensive': 'One costs more than your budget',
-  'did-not-fit': 'Other items earn more',
+  'did-not-fit': 'Other items are a better fit',
 };
 const HIDDEN: Record<HiddenReason, string> = {
   'rarely-sells': 'rarely sells',
@@ -113,6 +113,10 @@ export function emptyAdvice(
   const leftOut = (reason: LeftOutReason) => others.filter((other) => other.reason === reason).map(({ line }) => line);
   const tooExpensive = leftOut('too-expensive');
   const tooBig = leftOut('too-big');
+  // The rest would still be left out, as too big or too expensive.
+  const contested = leftOut('contested').filter(
+    (line) => line.item.volume <= settings.cargoM3 && unitCost(line) <= settings.budgetIsk,
+  );
   const limits: { count: number; text(isOne: boolean, trades: string): string }[] = [
     {
       count: tooExpensive.length,
@@ -127,7 +131,7 @@ export function emptyAdvice(
         `${isOne ? 'It' : 'The smallest'} needs ${formatNumber(Math.min(...tooBig.map(({ item }) => item.volume)))} m³.`,
     },
     {
-      count: leftOut('contested').length,
+      count: contested.length,
       text: (isOne, trades) =>
         `${trades} ${isOne ? 'has' : 'have'} too much competition for orders you rarely update. ` +
         `Choose Daily or Often to see ${isOne ? 'it' : 'them'}.`,

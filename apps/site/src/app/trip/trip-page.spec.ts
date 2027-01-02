@@ -509,7 +509,7 @@ describe('when nothing fits', () => {
     // With room for a load, the one left out is compared with it again.
     await enter('Cargo space', '60,000');
     await enter('Shopping list length', '2');
-    expect(reasons()).toEqual({ Sprocket: 'Other items earn more' });
+    expect(reasons()).toEqual({ Sprocket: 'Other items are a better fit' });
   });
   test('the page still says how it is selling, as loaded', async () => {
     await enter('Budget', '1');
@@ -1332,7 +1332,7 @@ describe('links to a trip', () => {
     expect(heading()).toBe('Jita to Hek');
   });
   test('the page says that a linked plan uses current prices, until something is changed', async () => {
-    const NOTE = 'This plan uses current prices and your own skills, so it may differ from the one you were sent.';
+    const NOTE = 'This plan uses current prices and your own skills, so it may have changed since the link was made.';
     const note = () => text(page.querySelector('.link-note'));
     await plan();
     expect(note()).toBe('');

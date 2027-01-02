@@ -75,7 +75,7 @@ test.each<[LeftOutReason, string]>([
   ['contested', 'Too much competition if you rarely update orders'],
   ['too-big', 'Bigger than your cargo space'],
   ['too-expensive', 'One costs more than your budget'],
-  ['did-not-fit', 'Other items earn more'],
+  ['did-not-fit', 'Other items are a better fit'],
 ])('a trade left out as %s says "%s"', (reason, text) => {
   expect(leftOutText(reason, false)).toBe(text);
 });
@@ -239,6 +239,17 @@ describe('advice for an empty plan', () => {
     expect(advice([contested])).toBe(
       '1 trade has too much competition for orders you rarely update. Choose Daily or Often to see it.',
     );
+  });
+  test('too much competition counts only trades where one unit fits both limits', () => {
+    const contestedDear: Goods = { ...contested, price: 5e6 };
+    const contestedBig: Goods = { ...contested, volume: 900 };
+    const atLimits: Goods = { ...contested, price: 1e6, volume: 100 };
+    expect(advice([contested, contestedDear, contestedBig], limits)).toBe(
+      '1 trade has too much competition for orders you rarely update. Choose Daily or Often to see it.',
+    );
+    expect(advice([contested, atLimits], limits)).toContain('2 trades have too much competition');
+    expect(advice([contestedDear, contestedBig, low], limits)).toContain('1 trade earns less');
+    expect(advice([contestedDear, contestedBig], limits)).toContain('Nothing on this route');
   });
   test('a high minimum profit', () => {
     expect(advice(times(12, low))).toBe('12 trades earn less than your minimum profit of 10%. Lower it to see them.');
