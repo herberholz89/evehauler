@@ -101,6 +101,9 @@ function byProfit(a: Line, b: Line): number {
 class Option {
   readonly candidate: Candidate;
   readonly weight: number;
+  /** One unit's volume and lowest price: an option that exceeds the room left in either can't be added. */
+  readonly volume: number;
+  readonly cheapest: number;
   /** The quantity that would be loaded if this were the only item. */
   readonly alone: number;
   /** No unit can earn more than this, whatever the quantity. */
@@ -115,7 +118,9 @@ class Option {
     this.candidate = candidate;
     this.weight = weight;
     this.#settings = settings;
-    const { levels, sellPrice } = candidate;
+    const { item, levels, sellPrice } = candidate;
+    this.volume = item.volume;
+    this.cheapest = levels[0]?.[0] ?? 0;
     this.mostPerUnit = weight * (sellPrice * keptAfterFees(settings) - (levels[0]?.[0] ?? sellPrice));
     this.alone = this.most(settings.cargoM3, settings.budgetIsk);
   }
@@ -263,11 +268,16 @@ function fill(start: Quantities, order: Option[], settings: TripSettings): Quant
   const quantities = new Map(start);
   let space = settings.cargoM3;
   let budget = settings.budgetIsk;
+  // Rounding can hide a unit that just fits, so only clear misses are skipped early.
+  const spareSpace = space * 1e-9;
+  const spareBudget = budget * 1e-9;
   for (const [option, quantity] of quantities) {
     space -= quantity * option.candidate.item.volume;
     budget -= option.cost(quantity);
   }
   for (const option of order) {
+    // Most options are turned away here, so the cheapest test comes first.
+    if (option.volume > space + spareSpace || option.cheapest > budget + spareBudget) continue;
     const current = quantities.get(option) ?? 0;
     if (current === 0 && quantities.size >= settings.maxItems) continue;
     if (current === option.candidate.limit) continue;
