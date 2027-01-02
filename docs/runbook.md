@@ -21,7 +21,7 @@ Commands that start with `npx wrangler` run on your own computer, from `apps/wor
 
 1. Create an account or use one you have, and turn on R2. It may ask for a payment card, though this site should stay far inside the free allowance.
 
-   An account's free allowances are shared by everything in it: 100,000 Worker requests a day, 5 scheduled jobs (this site uses 1) and R2's storage. If one project uses up the day's requests, the others stop too until midnight UTC. The `<your-name>` part of `evehauler.<your-name>.workers.dev` is also shared, and visitors see it.
+   An account's free allowances are shared by everything in it: 100,000 Worker requests a day, 5 scheduled jobs (this site uses 1) and R2's storage. If one project uses up the day's requests, the others stop too until midnight UTC. The `<your-name>` part of the Worker's spare address, `evehauler.<your-name>.workers.dev`, is also shared.
 
 2. Create the bucket. Keep its public access off, because the Worker serves the files.
 
@@ -45,6 +45,8 @@ Commands that start with `npx wrangler` run on your own computer, from `apps/wor
    ```
 
    The site is now online, but says that prices can't be loaded until the refresh job has run.
+
+6. Connect the domain. `evehauler.com` is registered at Namecheap and uses Cloudflare's nameservers. In the `evehauler` Worker, open **Domains** and add `evehauler.com` as a custom domain. Cloudflare creates the DNS record and the certificate. If it says that a record already exists, delete the old one under the domain's **DNS → Records** first.
 
 ### 2. Discord
 
@@ -123,7 +125,7 @@ The refresh job only makes outgoing connections, so the server needs no public a
 
    ```ini
    STORE=r2
-   SITE_URL=https://evehauler.<your-name>.workers.dev
+   SITE_URL=https://evehauler.com
    R2_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
    R2_BUCKET=evehauler-prices
    R2_ACCESS_KEY_ID=
