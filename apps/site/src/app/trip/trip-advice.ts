@@ -55,6 +55,13 @@ export function warningText(warning: TripWarning): string {
     : `Two buy orders bring ${share} of the profit. If they're filled before you arrive, you'll earn much less.`;
 }
 
+/** What a warning says, for knowing whether one that was closed has something new. Amounts may change. */
+export function warningTopics(warning: TripWarning): string[] {
+  if (warning.kind === 'one-item') return [`${warning.kind}-${warning.typeId}`];
+  if (warning.kind === 'few-buyers') return [`${warning.kind}-${[...warning.typeIds].sort().join('-')}`];
+  return warning.items.map(({ typeId }) => `${warning.kind}-${typeId}`);
+}
+
 /** The items a warning is about, for leaving them out. A warning about buy orders isn't about an item. */
 export function warningItems(warning: TripWarning): { typeId: number; name: string; detail: string }[] {
   if (warning.kind === 'one-item') return [{ typeId: warning.typeId, name: warning.name, detail: '' }];

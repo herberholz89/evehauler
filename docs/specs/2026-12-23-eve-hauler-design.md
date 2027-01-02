@@ -282,6 +282,8 @@ It warns when:
 - "Sell right away" relies on one or two buy orders for more than 40% of the profit **(call)**;
 - a listed item already has more than 5 days of sales within 2% of the cheapest price. One warning covers all of them and names the one with the most.
 
+Each of these warnings can be closed. It stays closed on that route while it is about the same items, and comes back when it is about another one, when the visitor leaves the page, or after a reload. It is never saved. Warnings about old prices can't be closed.
+
 ### 5.9 Supply gaps
 
 An item is a gap at a hub when all of these are true:
