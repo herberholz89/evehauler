@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
   FileFormatError,
-  HUB_IDS,
   parseBuyFile,
   parseHubFile,
   parsePriceIndex,
@@ -26,16 +25,16 @@ const index = {
   formatVersion: 1,
   hubs: { jita: { file: 'hubs/jita/a.json', dataTime: hubFile.dataTime, publishedAt: hubFile.dataTime } },
 };
-const route = { highSec: { jumps: 34, lowestSecurity: 0.5 }, shortest: { jumps: 11, lowestSecurity: 0 } };
-const routes = Object.fromEntries(
-  HUB_IDS.flatMap((from) => HUB_IDS.filter((to) => to !== from).map((to) => [`${from}-${to}`, route])),
-);
-const statics = { formatVersion: 1, items: [item], routes };
+const statics = { formatVersion: 1, items: [item] };
 
 test('good files are returned unchanged', () => {
   expect(parseHubFile(hubFile)).toEqual(hubFile);
   expect(parsePriceIndex(index)).toEqual(index);
   expect(parseStaticFile(statics)).toEqual(statics);
+});
+
+test('an item file that still holds routes is read too', () => {
+  expect(parseStaticFile({ ...statics, routes: {} }).items).toEqual([item]);
 });
 
 test('a good buy file is returned unchanged', () => {
@@ -107,9 +106,6 @@ describe('damaged files are refused', () => {
   test.each(['file', 'buyFile'])('index whose %s points outside the price files', (name) => {
     const hubs = { jita: { ...index.hubs.jita, [name]: '../secrets.json' } };
     expect(() => parsePriceIndex({ ...index, hubs })).toThrow(FileFormatError);
-  });
-  test('static file with a missing route', () => {
-    expect(() => parseStaticFile({ ...statics, routes: {} })).toThrow(FileFormatError);
   });
   test('static file with an item that has no volume', () => {
     expect(() => parseStaticFile({ ...statics, items: [{ ...item, volume: undefined }] })).toThrow(FileFormatError);

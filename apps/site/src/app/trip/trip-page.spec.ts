@@ -2,7 +2,7 @@ import { Location } from '@angular/common';
 import { TestBed } from '@angular/core/testing';
 import type { ComponentFixture } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import type { HubFile, HubId, StaticFile } from '@evehauler/trading';
+import type { HubFile, HubId } from '@evehauler/trading';
 import { FakePrices } from '../../testing/market';
 import { App } from '../app';
 import { provideSiteRouter } from '../app.routes';
@@ -104,6 +104,7 @@ test('totals match the table', async () => {
   expect(total('Expected profit')).toBe('7.62k ISK');
   expect(total('Cost')).toBe('24.6k ISK');
   expect(total('Space used')).toContain('480 of 60,000 m³');
+  expect(all('.results dt').map(text)).toEqual(['Expected profit', 'Cost of the load', 'Space used', 'Selling']);
 });
 
 describe('fields', () => {
@@ -289,21 +290,6 @@ describe('choosing how to sell', () => {
     await enter("How I'll sell", 'now');
     await open();
     expect(field("How I'll sell").value).toBe('now');
-  });
-});
-
-describe('the route', () => {
-  test('shows both ways when the shorter one leaves high-sec, with nothing to choose', async () => {
-    await plan();
-    expect(total('Route')).toBe('15 jumps in high-sec, or 12 through low-sec (lowest 0.3)');
-    expect(all('label').map(text)).not.toContain('Route');
-  });
-
-  test('is shown once when the shortest is all high-sec', async () => {
-    const same = { jumps: 8, lowestSecurity: 0.5 };
-    (prices.files.get('static.json') as StaticFile).routes['jita-dodixie'] = { highSec: same, shortest: same };
-    await plan();
-    expect(total('Route')).toBe('8 jumps, all high-sec');
   });
 });
 

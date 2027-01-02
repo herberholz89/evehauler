@@ -7,8 +7,6 @@ import type {
   ItemPrices,
   LeftOutReason,
   Line,
-  RouteKey,
-  StaticFile,
   Trip,
   TripSettings,
   TripWarning,
@@ -30,15 +28,6 @@ const HIDDEN: Record<HiddenReason, string> = {
   'low-return': 'profit is below your minimum',
   'minimum-too-high': 'buyers want more units than you can bring',
 };
-
-/** Names the shortest route only when it leaves high-sec, because otherwise both are equally long. */
-export function routeText({ highSec, shortest }: StaticFile['routes'][RouteKey]): string {
-  const count = `${highSec.jumps} ${highSec.jumps === 1 ? 'jump' : 'jumps'}`;
-  const { jumps, lowestSecurity } = shortest;
-  if (lowestSecurity >= 0.5) return `${count}, all high-sec`;
-  const space = lowestSecurity > 0 ? 'low-sec' : 'null-sec';
-  return `${count} in high-sec, or ${jumps} through ${space} (lowest ${lowestSecurity.toFixed(1)})`;
-}
 
 export function warningText(warning: TripWarning): string {
   if (warning.kind === 'stock-listed') {

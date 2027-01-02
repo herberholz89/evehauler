@@ -10,7 +10,7 @@ import type {
   TripSettings,
   TripWarning,
 } from '@evehauler/trading';
-import { emptyAdvice, hiddenDetail, hiddenText, leftOutText, routeText, warningText } from './trip-advice';
+import { emptyAdvice, hiddenDetail, hiddenText, leftOutText, warningText } from './trip-advice';
 
 const settings: TripSettings = {
   from: 'jita',
@@ -40,19 +40,6 @@ const source: ItemPrices = {
 };
 const there: ItemPrices = { ...source, sell: [[200, 50]], usualPrice: 200, medianAverage: 190 };
 const now: TripSettings = { ...settings, sell: 'now' };
-
-const route = (jumps: number, lowestSecurity: number) => ({ jumps, lowestSecurity });
-test.each([
-  [route(8, 0.5), route(8, 0.5), '8 jumps, all high-sec'],
-  [route(6, 0.8), route(6, 0.8), '6 jumps, all high-sec'],
-  [route(1, 1), route(1, 1), '1 jump, all high-sec'],
-  [route(34, 0.5), route(11, 0.4), '34 jumps in high-sec, or 11 through low-sec (lowest 0.4)'],
-  [route(15, 0.5), route(12, 0.1), '15 jumps in high-sec, or 12 through low-sec (lowest 0.1)'],
-  [route(15, 0.5), route(9, 0), '15 jumps in high-sec, or 9 through null-sec (lowest 0.0)'],
-  [route(20, 0.5), route(1, -0.2), '20 jumps in high-sec, or 1 through null-sec (lowest -0.2)'],
-])('%j in high-sec and %j at the shortest is "%s"', (highSec, shortest, text) => {
-  expect(routeText({ highSec, shortest })).toBe(text);
-});
 
 test.each<[TripWarning, string]>([
   [

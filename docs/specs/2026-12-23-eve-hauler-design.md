@@ -64,7 +64,6 @@ It earns repeat visits with three promises:
 - Sortable results, column choices and CSV download
 - Shareable links and remembered settings
 - Shopping list that can be pasted into the game's multibuy window
-- Jumps, both in high-sec only and by the shortest route
 - Search-friendly pages, short guides, anonymous counts and a feedback form
 
 ### Afterwards
@@ -106,7 +105,7 @@ Budget accepts short forms such as `2B`, `500M` and `750k`.
 
 Below the strip, from top to bottom:
 
-1. **Totals:** expected profit, cost of the load, space used, and jumps. When the shortest route leaves high-sec, both routes are shown, such as "15 jumps in high-sec, or 12 through low-sec (lowest 0.3)".
+1. **Totals:** expected profit, cost of the load, space used, and how it will be sold. The route isn't shown, because the page is about profit and haulers between the main hubs know the way.
 2. **Warnings**, if any (section 5.8).
 3. **Cargo hold:** each item is a container sized by its volume, with free space left visible.
 4. **The load**, as a sortable table: item, quantity, buy at, sell at, m³, stock there, competition, profit.
@@ -300,9 +299,9 @@ In our test, 92% of gaps were still open after 1 day and 67% after 10 days.
 
 ### 5.10 Jumps
 
-The route between each hub pair is worked out in advance, both high-sec only and shortest. Jumps are counted, not systems, so the start system isn't included. Security is rounded the way the game does it: 0.45 and above is high-sec.
+Jumps are used only to tell which buy orders reach a hub (section 5.4). They are counted, not systems, so the start system isn't included, and security doesn't matter.
 
-Both are shown and neither is chosen, because the route doesn't change the plan. A choice would only make sense if the planner used it, such as for profit per jump. Older links that hold a route still open, and the route in them is passed over.
+The trip itself shows no route or jumps. Older links that hold a route still open, and the route in them is passed over.
 
 ### 5.11 Trial of these rules
 
@@ -370,7 +369,7 @@ Once a day the job also:
 
 - downloads sales history from EVE Ref, falling back to ESI's slower history endpoint;
 - records each hub's fair stock;
-- checks for new static data and rebuilds item names, volumes, manufacturable items and routes if it changed.
+- checks for new static data and rebuilds item names, volumes, manufacturable items and the jumps between systems if it changed.
 
 To avoid waiting weeks for usual stock, the first records are filled in from EVE Ref's archived market snapshots.
 
@@ -382,7 +381,6 @@ To avoid waiting weeks for usual stock, the first records are filled in from EVE
 | **Hub prices** | For each item: up to 15 sell price levels, usual price, units sold a day, days sold, fair and usual stock, updates in 3 and 24 hours. Its list of buy orders is published empty | Every refresh; each version gets a new name and is never edited |
 | **Buy orders** | For each item: up to 20 single buy orders that reach the hub, highest price first, each with its price, units left and minimum. Orders with fewer units left than their minimum are left out | With the hub prices, named after them with `-buy` added |
 | **Items** | Name, packaged volume, whether it can be manufactured | When game data changes |
-| **Routes** | Jumps and lowest security for each hub pair | When game data changes |
 | **Stock history** | One small file per hub per day | Daily |
 
 Hub price and buy files include only items sold on at least 10 of the last 30 days in one of the five regions. Buy orders have their own file so that only visitors who sell right away download them.

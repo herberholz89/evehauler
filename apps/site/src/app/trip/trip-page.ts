@@ -29,15 +29,7 @@ import { HiddenTrades } from './hidden-trades';
 import { LeftOut } from './left-out';
 import { focusNear, LeftOutList } from './left-out-list';
 import { TripActions } from './trip-actions';
-import {
-  changeText,
-  emptyAdvice,
-  leftOutText,
-  routeText,
-  warningItems,
-  warningText,
-  warningTopics,
-} from './trip-advice';
+import { changeText, emptyAdvice, leftOutText, warningItems, warningText, warningTopics } from './trip-advice';
 import { TripForm } from './trip-form';
 import { ignoredText, readTripLink, tripLink, tripTitle } from './trip-link';
 import { TripTable } from './trip-table';
@@ -113,10 +105,6 @@ const MINUTE_MS = 60_000;
             <div>
               <dt>Space used</dt>
               <dd>{{ number(shown.trip.volume) }} of {{ number(shown.settings.cargoM3) }} m³</dd>
-            </div>
-            <div>
-              <dt>Route</dt>
-              <dd>{{ shown.route }}</dd>
             </div>
           }
           <div>
@@ -331,7 +319,6 @@ export class TripPage {
       link: `${location.origin}${path}?${toShare.query}`,
       leftOut,
       title: `${HUBS[source.hub].name} to ${HUBS[destination.hub].name}`,
-      route: routeText(statics.routes[`${source.hub}-${destination.hub}`]),
       colours: new Map(
         holdLayout(trip.load, settings.cargoM3).boxes.map(({ line, colour }) => [line.item.typeId, colour]),
       ),

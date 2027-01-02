@@ -102,7 +102,7 @@ describe('publishing a hub', () => {
 });
 
 test('the item file is written only when it changes', async () => {
-  const file = { formatVersion: 1, items: [], routes: {} } as unknown as StaticFile;
+  const file = { formatVersion: 1, items: [] } satisfies StaticFile;
   await publishStatic(store, file);
   await publishStatic(store, file);
   expect(store.writes).toEqual(['static.json']);

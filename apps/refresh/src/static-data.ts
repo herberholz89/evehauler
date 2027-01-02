@@ -1,4 +1,4 @@
-/** Item list, routes and distances from EVE's static data. Sections 5.10 and 6.3 of the design. */
+/** Item list and distances from EVE's static data. Sections 5.10 and 6.3 of the design. */
 
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import { HUB_IDS, HUBS } from '@evehauler/trading';
-import type { ItemInfo, RouteInfo, RouteKey, StaticFile } from '@evehauler/trading';
+import type { ItemInfo, StaticFile } from '@evehauler/trading';
 import type { Fetch } from './esi.ts';
 import { messageOf, writeWhole } from './file.ts';
 import type { Warn } from './file.ts';
@@ -26,10 +26,6 @@ interface TypeRow {
 interface BlueprintRow {
   activities?: { manufacturing?: { products?: { typeID: number }[] } };
 }
-interface SystemRow {
-  solarSystemID: number;
-  securityStatus: number;
-}
 interface StargateRow {
   solarSystemID: number;
   destination: { solarSystemID: number };
@@ -38,7 +34,6 @@ interface StargateRow {
 export interface StaticSource {
   types: TypeRow[];
   blueprints: BlueprintRow[];
-  systems: SystemRow[];
   stargates: StargateRow[];
 }
 
@@ -56,8 +51,8 @@ interface Saved {
   links: Links;
 }
 
-export function buildStaticData({ types, blueprints, systems, stargates }: StaticSource): StaticData {
-  const { file, links } = build(types, blueprints, systems, stargates);
+export function buildStaticData({ types, blueprints, stargates }: StaticSource): StaticData {
+  const { file, links } = build(types, blueprints, stargates);
   return { file, distance: distances(links) };
 }
 
@@ -102,9 +97,8 @@ async function download(fetch: Fetch, buildNumber: number): Promise<Saved> {
     packagedVolume: row.packagedVolume,
   }));
   const blueprints = await rows<BlueprintRow>(fetch, 'blueprints');
-  const systems = await rows<SystemRow>(fetch, 'mapSolarSystems');
   const stargates = await rows<StargateRow>(fetch, 'mapStargates');
-  return { version: SAVED_VERSION, build: buildNumber, ...build(types, blueprints, systems, stargates) };
+  return { version: SAVED_VERSION, build: buildNumber, ...build(types, blueprints, stargates) };
 }
 
 async function rows<Row, Kept = Row>(
@@ -122,7 +116,7 @@ async function rows<Row, Kept = Row>(
   return kept;
 }
 
-function build(types: TypeRow[], blueprints: BlueprintRow[], systems: SystemRow[], stargates: StargateRow[]) {
+function build(types: TypeRow[], blueprints: BlueprintRow[], stargates: StargateRow[]) {
   const buildable = new Set(
     blueprints.flatMap((row) => row.activities?.manufacturing?.products?.map((product) => product.typeID) ?? []),
   );
@@ -133,74 +127,44 @@ function build(types: TypeRow[], blueprints: BlueprintRow[], systems: SystemRow[
     items.push({ typeId: typeID, name: name.en, volume: packaged, buildable: buildable.has(typeID) });
   }
   const links: Links = stargates.map((gate) => [gate.solarSystemID, gate.destination.solarSystemID]);
-  const file: StaticFile = { formatVersion: 1, items, routes: hubRoutes(links, systems) };
+  checkHubsConnect(links);
+  const file: StaticFile = { formatVersion: 1, items };
   return { file, links };
-}
-
-function hubRoutes(links: Links, systems: SystemRow[]): StaticFile['routes'] {
-  const security = new Map(systems.map((row) => [row.solarSystemID, shownSecurity(row.securityStatus)]));
-  const neighbours = neighboursOf(links);
-  const routes: Partial<StaticFile['routes']> = {};
-  for (const from of HUB_IDS) {
-    const highSec = safestShortestRoutes(HUBS[from].systemId, neighbours, security, 0.5);
-    const shortest = safestShortestRoutes(HUBS[from].systemId, neighbours, security, -Infinity);
-    for (const to of HUB_IDS) {
-      if (from === to) continue;
-      const key: RouteKey = `${from}-${to}`;
-      const target = HUBS[to].systemId;
-      const [safe, short] = [highSec.get(target), shortest.get(target)];
-      if (!safe || !short) throw new Error(`There is no route for ${key}`);
-      routes[key] = { highSec: safe, shortest: short };
-    }
-  }
-  return routes as StaticFile['routes'];
-}
-
-/** Security as the game shows it: one decimal, with 0.45 becoming 0.5 and anything just above 0 becoming 0.1. */
-function shownSecurity(status: number): number {
-  if (status > 0 && status < 0.05) return 0.1;
-  return Math.round(status * 10) / 10;
-}
-
-/** Fewest jumps from one system to every other. Among equally short routes, the one with the safest worst system. */
-function safestShortestRoutes(
-  start: number,
-  neighbours: Map<number, number[]>,
-  security: Map<number, number>,
-  lowestAllowed: number,
-): Map<number, RouteInfo> {
-  const securityOf = (system: number) => security.get(system) ?? -1;
-  const routes = new Map<number, RouteInfo>([[start, { jumps: 0, lowestSecurity: securityOf(start) }]]);
-  let reached = [start];
-  for (let jumps = 1; reached.length > 0; jumps++) {
-    const next = new Map<number, RouteInfo>();
-    for (const system of reached) {
-      const soFar = routes.get(system)?.lowestSecurity ?? -1;
-      for (const neighbour of neighbours.get(system) ?? []) {
-        if (routes.has(neighbour) || securityOf(neighbour) < lowestAllowed) continue;
-        const lowestSecurity = Math.min(soFar, securityOf(neighbour));
-        const known = next.get(neighbour);
-        if (!known || lowestSecurity > known.lowestSecurity) next.set(neighbour, { jumps, lowestSecurity });
-      }
-    }
-    for (const [system, route] of next) routes.set(system, route);
-    reached = [...next.keys()];
-  }
-  return routes;
 }
 
 function distances(links: Links): StaticData['distance'] {
   const neighbours = neighboursOf(links);
-  const nowhere = new Map<number, number>();
-  const known = new Map<number, Map<number, RouteInfo>>();
+  const known = new Map<number, Map<number, number>>();
   return (from, to) => {
-    let routes = known.get(from);
-    if (!routes) {
-      routes = safestShortestRoutes(from, neighbours, nowhere, -Infinity);
-      known.set(from, routes);
+    let jumps = known.get(from);
+    if (!jumps) {
+      jumps = jumpsFrom(from, neighbours);
+      known.set(from, jumps);
     }
-    return routes.get(to)?.jumps ?? Infinity;
+    return jumps.get(to) ?? Infinity;
   };
+}
+
+/** Fewest jumps from one system to every other that can be reached. */
+function jumpsFrom(start: number, neighbours: Map<number, number[]>): Map<number, number> {
+  const jumps = new Map([[start, 0]]);
+  // Systems found on the way are added to the map, and the loop reaches them in order of distance.
+  for (const [system, count] of jumps) {
+    for (const neighbour of neighbours.get(system) ?? []) {
+      if (!jumps.has(neighbour)) jumps.set(neighbour, count + 1);
+    }
+  }
+  return jumps;
+}
+
+/** Without this, damaged game data would quietly leave out buy orders placed in other systems. */
+function checkHubsConnect(links: Links): void {
+  const distance = distances(links);
+  for (const hub of HUB_IDS) {
+    if (distance(HUBS.jita.systemId, HUBS[hub].systemId) === Infinity) {
+      throw new Error(`${HUBS[hub].name} cannot be reached from Jita`);
+    }
+  }
 }
 
 function neighboursOf(links: Links): Map<number, number[]> {

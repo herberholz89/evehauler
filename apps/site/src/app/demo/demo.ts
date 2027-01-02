@@ -123,14 +123,7 @@ function demoFetch(choice: Choice): PriceFetch {
       updated24h: item.typeId % 9,
     };
   };
-  const route = { highSec: { jumps: 34, lowestSecurity: 0.5 }, shortest: { jumps: 11, lowestSecurity: 0.3 } };
-  const statics: StaticFile = {
-    formatVersion: 1,
-    items,
-    routes: Object.fromEntries(
-      HUB_IDS.flatMap((from) => HUB_IDS.filter((to) => to !== from).map((to) => [`${from}-${to}`, route])),
-    ) as StaticFile['routes'],
-  };
+  const statics: StaticFile = { formatVersion: 1, items };
   const index: PriceIndex = { formatVersion: 1, hubs: {} };
   const files = new Map<string, unknown>([
     ['index.json', index],

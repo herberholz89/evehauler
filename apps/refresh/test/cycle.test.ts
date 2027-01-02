@@ -29,7 +29,7 @@ beforeEach(() => {
     state: newState(),
     data: () =>
       Promise.resolve({
-        file: { formatVersion: 1, items: [], routes: {} } as unknown as StaticFile,
+        file: { formatVersion: 1, items: [] } satisfies StaticFile,
         distance: () => 0,
         sales: new Map(HUB_IDS.map((hub) => [regionOf(hub), new Map([[34, summary]])])),
       }),
