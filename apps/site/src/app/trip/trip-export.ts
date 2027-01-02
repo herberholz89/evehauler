@@ -14,7 +14,7 @@ export function shoppingList(lines: Line[]): string {
 export function tripCsv(lines: Line[], destination: HubFile): string {
   const rows = [
     [...COLUMNS.map(({ name }) => name), 'Cost'],
-    ...lines.map((line) => [...COLUMNS.map((column) => cell(column, line, destination)), formatPlain(line.cost)]),
+    ...lines.map((line) => [...COLUMNS.map((column) => cell(column, line, destination)), csvNumber(line.cost)]),
   ];
   return rows.map((row) => `${row.map(quoted).join(',')}\r\n`).join('');
 }
@@ -30,7 +30,12 @@ function cell(column: Column, line: Line, destination: HubFile): string {
   // Its value is only for sorting. Empty for a sale to buy orders, which nobody can undercut.
   if (column.id === 'competition') return line.soldTo.length > 0 ? '' : line.competition;
   const value = column.value(line, destination);
-  return typeof value === 'number' ? formatPlain(value) : value;
+  return typeof value === 'number' ? csvNumber(value) : value;
+}
+
+/** Adding and multiplying decimals leaves tiny errors, such as 52.730000000000004. 14 digits are enough to drop them. */
+function csvNumber(value: number): string {
+  return formatPlain(Number(value.toPrecision(14)));
 }
 
 function quoted(text: string): string {
