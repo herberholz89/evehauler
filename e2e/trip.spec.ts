@@ -69,7 +69,6 @@ test('plans a trip, sorts it, opens an item and changes the budget', async ({ pa
   await expect(page.getByText('Prices 4 min old')).toBeVisible();
   await expect(itemNames(page).first()).toHaveText('Legion Propulsion - Wake Limiter');
   await expect(profitOf(page)).toHaveText('104M ISK');
-  await expect(page.getByText('15 jumps in high-sec, or 12 through low-sec (lowest 0.3)')).toBeVisible();
 
   if (isPhone(page)) await page.getByLabel('Sort by').selectOption({ label: 'Item, A to Z' });
   else await page.getByRole('button', { name: 'Item', exact: true }).click();
@@ -240,7 +239,6 @@ test('sells right away', async ({ page }) => {
   await page.getByLabel('To', { exact: true }).selectOption('Hek');
   await page.getByRole('button', { name: 'Plan trip' }).click();
   await expect(page.getByText('Listed for sale')).toBeVisible();
-  await expect(page.getByText('21 jumps in high-sec, or 15 through low-sec (lowest 0.2)')).toBeVisible();
   expect(buyFiles).toEqual([]);
 
   await page.getByText('Selling and other options').click();

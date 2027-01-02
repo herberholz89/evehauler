@@ -4,12 +4,11 @@ import { join } from 'node:path';
 import { HUBS, parseStaticFile } from '@evehauler/trading';
 import { describe, expect, test } from 'vitest';
 import { buildStaticData, loadStaticData } from '../src/static-data.ts';
-import { hubRing, hubSystems, link, system, type } from './game-data.ts';
+import { hubRing, type } from './game-data.ts';
 
 const source = {
   types: [] as object[],
   blueprints: [] as object[],
-  systems: hubSystems as object[],
   stargates: hubRing as object[],
 };
 const build = (change: Partial<typeof source>) => buildStaticData({ ...source, ...change } as never);
@@ -43,56 +42,26 @@ describe('items', () => {
   });
 });
 
-describe('routes', () => {
+describe('distance', () => {
   const jita = HUBS.jita.systemId;
   const dodixie = HUBS.dodixie.systemId;
 
-  test('jumps are counted, not systems', () => {
-    const { file } = build({});
-    expect(file.routes['jita-amarr'].shortest.jumps).toBe(1);
-    expect(file.routes['jita-dodixie'].shortest.jumps).toBe(2);
-    expect(file.routes['dodixie-jita'].shortest.jumps).toBe(2);
+  test('jumps are counted, not systems, and the shortest way counts', () => {
+    const { distance } = build({});
+    expect(distance(jita, HUBS.amarr.systemId)).toBe(1);
+    expect(distance(jita, dodixie)).toBe(2);
+    expect(distance(dodixie, jita)).toBe(2);
   });
-  test.each([
-    [0.45, 2, 0.5],
-    [0.44, 3, 0.9],
-  ])('security %s on the way gives a high-sec route of %i jumps', (security, jumps, lowestSecurity) => {
-    // A two-jump way through system 1, against three jumps around it.
-    const systems = [...hubSystems, system(1, security), system(2, 0.9), system(3, 0.9)];
-    const others = hubRing.filter((gate) => gate.solarSystemID !== jita && gate.destination.solarSystemID !== jita);
-    const stargates = [
-      ...others,
-      ...link(jita, 1),
-      ...link(1, dodixie),
-      ...link(jita, 2),
-      ...link(2, 3),
-      ...link(3, dodixie),
-    ];
-    const route = build({ systems, stargates }).file.routes['jita-dodixie'];
-    expect(route.highSec).toEqual({ jumps, lowestSecurity });
-    expect(route.shortest.jumps).toBe(2);
-  });
-  test('of two equally short routes, the safer one is described', () => {
-    const systems = [...hubSystems, system(1, -0.3), system(2, 0.6)];
-    const others = hubRing.filter((gate) => gate.solarSystemID !== jita && gate.destination.solarSystemID !== jita);
-    const stargates = [...others, ...link(jita, 1), ...link(1, dodixie), ...link(jita, 2), ...link(2, dodixie)];
-    expect(build({ systems, stargates }).file.routes['jita-dodixie'].shortest).toEqual({
-      jumps: 2,
-      lowestSecurity: 0.6,
-    });
-  });
-  test('distance ignores security and is endless between unconnected systems', () => {
-    const systems = [...hubSystems, system(1, -1), system(2, 0.5)];
-    const { distance } = build({ systems, stargates: [...hubRing, ...link(jita, 1)] });
-    expect(distance(jita, 1)).toBe(1);
+  test('it is 0 within a system and endless between unconnected ones', () => {
+    const { distance } = build({});
     expect(distance(jita, jita)).toBe(0);
     expect(distance(jita, 2)).toBe(Infinity);
   });
-  test('a hub that cannot be reached is refused, so that no file is published without its routes', () => {
+  test('game data in which a hub cannot be reached is refused, because buy orders would be missed', () => {
     const stargates = hubRing.filter(
       (gate) => gate.solarSystemID !== dodixie && gate.destination.solarSystemID !== dodixie,
     );
-    expect(() => build({ stargates })).toThrow('There is no route for jita-dodixie');
+    expect(() => build({ stargates })).toThrow('Dodixie cannot be reached from Jita');
   });
   test('the result is a valid published file', () => {
     const { file } = build({ types: [type(1)] });
@@ -107,7 +76,6 @@ describe('loading', () => {
     const files: Record<string, () => string> = {
       types: () => lines([type(sde.build)]),
       blueprints: () => lines([{ blueprintTypeID: 1, activities: {} }]),
-      mapSolarSystems: () => lines(hubSystems),
       mapStargates: () => lines(hubRing),
       _sde: () => lines([{ key: 'sde', buildNumber: sde.build }]),
     };
@@ -124,7 +92,7 @@ describe('loading', () => {
     const { sde, fetch } = fakeSde();
     const first = await loadStaticData(dataDir, fetch);
     expect(first.file.items[0]!.typeId).toBe(100);
-    expect(sde.requested).toHaveLength(5);
+    expect(sde.requested).toHaveLength(4);
 
     sde.requested = [];
     const second = await loadStaticData(dataDir, fetch);

@@ -22,7 +22,7 @@ import { SITE_NAME } from '../site';
           Sales history comes from <a href="https://everef.net/">EVE Ref</a>. It covers a whole region, not only the
           hub.
         </li>
-        <li>Item names, volumes and routes come from the game's published static data.</li>
+        <li>Item names and volumes come from the game's published static data.</li>
       </ul>
 
       <h2>What a profit means here</h2>

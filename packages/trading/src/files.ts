@@ -63,17 +63,9 @@ export interface ItemInfo {
   buildable: boolean;
 }
 
-export interface RouteInfo {
-  jumps: number;
-  lowestSecurity: number;
-}
-
-export type RouteKey = `${HubId}-${HubId}`;
-
 export interface StaticFile {
   formatVersion: 1;
   items: ItemInfo[];
-  routes: Record<RouteKey, { highSec: RouteInfo; shortest: RouteInfo }>;
 }
 
 /** How long browsers may keep a published file. Hub files are never changed once written. */
@@ -143,17 +135,6 @@ export function parseStaticFile(value: unknown): StaticFile {
       Number.isInteger(typeId) && typeof name === 'string' && isAmount(volume) && typeof buildable === 'boolean',
       'Item file: bad item',
     );
-  }
-  const routes = record(file['routes'], 'Routes');
-  for (const from of HUB_IDS) {
-    for (const to of HUB_IDS) {
-      if (from === to) continue;
-      const route = record(routes[`${from}-${to}`], `Route ${from}-${to}`);
-      for (const kind of ['highSec', 'shortest']) {
-        const { jumps, lowestSecurity } = record(route[kind], `Route ${from}-${to}`);
-        check(isAmount(jumps) && Number.isFinite(lowestSecurity), `Bad route ${from}-${to}`);
-      }
-    }
   }
   return value as StaticFile;
 }

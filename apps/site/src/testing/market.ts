@@ -15,8 +15,6 @@ const base: ItemPrices = {
   updated3h: 1,
   updated24h: 2,
 };
-const route = { highSec: { jumps: 15, lowestSecurity: 0.5 }, shortest: { jumps: 12, lowestSecurity: 0.3 } };
-
 /** Selling right away pays for Widget, then Gadget, then the Dust collector, but not for Sprocket. */
 const buyOrders: BuyFile['items'] = {
   '1': [
@@ -48,10 +46,7 @@ export class FakePrices {
       { typeId: 3, name: 'Sprocket', volume: 1, buildable: true },
       { typeId: 4, name: 'Dust collector', volume: 1, buildable: false },
     ];
-    const routes = Object.fromEntries(
-      HUB_IDS.flatMap((a) => HUB_IDS.filter((b) => a !== b).map((b) => [`${a}-${b}`, route])),
-    ) as StaticFile['routes'];
-    this.files.set('static.json', { formatVersion: 1, items, routes } satisfies StaticFile);
+    this.files.set('static.json', { formatVersion: 1, items } satisfies StaticFile);
     for (const hub of HUB_IDS) this.publish(hub, dataTimes[hub] ?? fallback);
   }
 

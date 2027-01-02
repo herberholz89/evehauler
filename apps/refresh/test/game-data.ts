@@ -9,7 +9,6 @@ export const type = (typeID: number, change: object = {}) => ({
   volume: 5,
   ...change,
 });
-export const system = (solarSystemID: number, securityStatus: number) => ({ solarSystemID, securityStatus });
 /** Gates come in pairs, one in each system. */
 export const link = (a: number, b: number) => [
   { solarSystemID: a, destination: { solarSystemID: b } },
@@ -17,7 +16,6 @@ export const link = (a: number, b: number) => [
 ];
 
 /** The five hubs in a ring, one jump apart. */
-export const hubSystems = HUB_IDS.map((id) => system(HUBS[id].systemId, 0.9));
 export const hubRing = HUB_IDS.flatMap((id, i) =>
   link(HUBS[id].systemId, HUBS[HUB_IDS[(i + 1) % HUB_IDS.length]!].systemId),
 );
