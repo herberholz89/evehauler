@@ -108,6 +108,8 @@ class Option {
   readonly #settings: TripSettings;
   readonly #lines = new Map<number, { cost: number; value: number }>();
   readonly #good = new Map<number, number>();
+  readonly #sellable = new Map<number, number>();
+  readonly #amounts = new Map<number, readonly number[]>();
 
   constructor(candidate: Candidate, weight: number, settings: TripSettings) {
     this.candidate = candidate;
@@ -124,7 +126,7 @@ class Option {
     let quantity = item.volume > 0 ? Math.min(limit, Math.floor(space / item.volume)) : limit;
     if (quantity < 1) return 0;
     if (this.cost(quantity) > budget) quantity = this.#affordable(budget);
-    quantity = sellable(this.candidate, quantity);
+    quantity = this.#mostSellable(quantity);
     if (quantity === 0 || this.value(quantity) > 0) return quantity;
     return this.candidate.buyers.length > 0 ? this.#largestGood(quantity) : 0;
   }
@@ -138,6 +140,16 @@ class Option {
     return this.#line(quantity).value;
   }
 
+  /** The quantities worth trying when this many fit. The search asks for the same ones thousands of times. */
+  amounts(most: number): readonly number[] {
+    let known = this.#amounts.get(most);
+    if (!known) {
+      known = amountsToTry(this.candidate, most);
+      this.#amounts.set(most, known);
+    }
+    return known;
+  }
+
   #line(quantity: number): { cost: number; value: number } {
     if (quantity === 0) return { cost: 0, value: 0 };
     let known = this.#lines.get(quantity);
@@ -149,11 +161,20 @@ class Option {
   }
 
   #priced(quantity: number): { cost: number; value: number } {
-    if (sellable(this.candidate, quantity) < quantity) {
+    if (this.#mostSellable(quantity) < quantity) {
       return { cost: purchase(this.candidate.levels, quantity).cost, value: 0 };
     }
     const line = priceLine(this.candidate, quantity, this.#settings);
     return { cost: line.cost, value: meetsReturn(line, this.#settings) ? line.profit * this.weight : 0 };
+  }
+
+  #mostSellable(quantity: number): number {
+    let known = this.#sellable.get(quantity);
+    if (known === undefined) {
+      known = sellable(this.candidate, quantity);
+      this.#sellable.set(quantity, known);
+    }
+    return known;
   }
 
   /** Too few units for one order's minimum go to orders that pay less, so fewer still can be better. */
@@ -343,7 +364,7 @@ function searchCombinations(start: Quantities, options: Option[], settings: Trip
     const room = Math.min(ceiling.total, ceiling.perM3 * space, ceiling.perIsk * budget);
     if (!isBetter(value + room, bestValue)) return;
 
-    for (const quantity of amountsToTry(option.candidate, option.most(space, budget))) {
+    for (const quantity of option.amounts(option.most(space, budget))) {
       const added = option.value(quantity);
       if (added <= 0) continue;
       chosen.set(option, quantity);
